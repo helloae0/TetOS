@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>TetOS 4.1</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #000000; display: flex; align-items: center; justify-content: center; font-family: "Charcoal", "Geneva", Arial, sans-serif; font-size: 12px; color: #000; }
+    #monitor-frame { position: relative; width: min(100vw, calc(100vh * 4 / 3)); height: min(100vh, calc(100vw * 3 / 4)); background: #c2c2c2; overflow: hidden; }
+    #monitor-frame.pattern-active { background: #626996 url("256.png") 0 22px / auto calc((100% - 22px) / 4) round; }
+    #monitor-frame.no-fx * { box-shadow: none !important; transition: none !important; }
+    #boot-overlay { position: absolute; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; background: inherit; }
+    #boot-overlay.done { display: none; pointer-events: none; }
+    .boot-wrap { position: relative; display: inline-flex; justify-content: center; }
+    #boot-screen-img { display: block; max-width: 85%; max-height: 85%; }
+    .boot-bottom { position: absolute; bottom: 8%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: 80%; }
+    .boot-bottom img { max-width: 100%; height: auto; }
+    #starting-text-img { display: none; }
+    .track { display: none; width: 210px; height: 12px; background: #ccc; border: 1px solid #555; border-right-color: #fff; border-bottom-color: #fff; outline: 1px solid #222; overflow: hidden; }
+    .fill { width: 0%; height: 100%; background: linear-gradient(to bottom, #7d7dc9 0%, #4b4b9c 35%, #37377d 100%); border-right: 1px solid #1d1d4d; transition: width 2s linear; }
+    #power-overlay { position: absolute; inset: 0; background: #000; color: #ff8c00; z-index: 10000; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-size: 15px; font-weight: bold; }
+    #power-overlay.active { display: flex; }
+    #menubar { position: absolute; top: 0; left: 0; right: 0; height: 22px; z-index: 5000; background: #dedede; border-top: 1px solid #fff; border-bottom: 1px solid #6e6e6e; box-shadow: inset 0 -1px 0 #b5b5b5; display: none; align-items: center; justify-content: space-between; padding: 0 8px; }
+    #menubar.visible { display: flex; }
+    .menu-left, .menu-right { display: flex; align-items: center; height: 100%; font-weight: bold; }
+    .menu-right { gap: 10px; }
+    .menu-item { position: relative; height: 100%; display: flex; align-items: center; padding: 0 8px; cursor: default; }
+    .menu-item:hover, .menu-item.open { background: #335599; color: #fff; }
+    .dropdown, #ctx-menu { display: none; position: absolute; min-width: 175px; background: #dedede; color: #000; border: 1px solid #555; box-shadow: 2px 2px 0 rgba(0,0,0,0.3); padding: 2px 0; z-index: 6000; }
+    .dropdown { top: 21px; left: -1px; }
+    #ctx-menu { z-index: 9500; }
+    .menu-item.open .dropdown, #ctx-menu.open { display: block; }
+    .drop-item { padding: 3px 12px 3px 18px; font-weight: bold; white-space: nowrap; display: flex; justify-content: space-between; align-items: center; position: relative; }
+    .drop-item:not(.disabled):hover { background: #335599; color: #fff; }
+    .drop-item.disabled { color: #7f7f7f; text-shadow: 1px 1px 0 #f4f4f4; }
+    .drop-item.checked::before { content: "✓"; position: absolute; left: 5px; font-size: 11px; }
+    .drop-item.sub::after { content: "▸"; margin-left: 14px; font-size: 10px; }
+    .drop-sep { height: 1px; background: #999; border-bottom: 1px solid #fff; margin: 3px 0; }
+    .v-sep { width: 1px; height: 14px; background: #999; border-right: 1px solid #fff; }
+    #desktop { position: relative; width: 100%; height: calc(100% - 22px); margin-top: 22px; overflow: hidden; }
+    #marquee { position: absolute; border: 1px dashed #fff; background: rgba(255,255,255,0.18); pointer-events: none; display: none; z-index: 4000; }
+    .desk-item { position: absolute; width: 86px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; }
+    .desk-item.drop-hover { outline: 2px solid #fff; background: rgba(51,85,153,0.45); }
+    .folder-svg { width: 42px; height: 32px; background: var(--lbl, #8fb4e8); border: 1px solid #111; border-radius: 0 3px 2px 2px; position: relative; box-shadow: 1px 1px 0 rgba(0,0,0,0.4); }
+    .folder-svg::before { content: ""; position: absolute; top: -5px; left: -1px; width: 18px; height: 5px; background: var(--lbl, #8fb4e8); border: 1px solid #111; border-bottom: none; border-radius: 2px 2px 0 0; }
+    .file-svg { width: 34px; height: 40px; background: #fff; border: 1px solid #111; box-shadow: 1px 1px 0 rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; color: #335599; position: relative; }
+    .file-svg::after { content: ""; position: absolute; top: -1px; right: -1px; width: 8px; height: 8px; background: #ccc; border-left: 1px solid #111; border-bottom: 1px solid #111; }
+    .trash-svg { width: 32px; height: 38px; background: linear-gradient(90deg, #bbb 0%, #eee 40%, #999 100%); border: 1px solid #111; border-radius: 2px 2px 4px 4px; position: relative; box-shadow: 1px 1px 0 rgba(0,0,0,0.4); }
+    .trash-svg::before { content: ""; position: absolute; top: -5px; left: -3px; width: 36px; height: 4px; background: #ddd; border: 1px solid #111; }
+    .trash-svg.full::after { content: "▲"; position: absolute; top: -9px; left: 9px; font-size: 10px; color: #fff; text-shadow: 0 0 2px #000; }
+    .desk-label { background: #fff; padding: 1px 4px; font-size: 11px; text-align: center; word-break: break-word; }
+    .desk-item.selected .folder-svg, .desk-item.selected .file-svg, .desk-item.selected .trash-svg { filter: brightness(0.78); }
+    .desk-item.selected .desk-label { background: #335599; color: #fff; }
+    #desktop.view-buttons .desk-item { background: #dedede; border: 1px solid #555; box-shadow: 1px 1px 0 #000; width: 96px; padding: 6px; }
+    #desktop.view-list .desk-item { flex-direction: row; width: 220px; background: rgba(255,255,255,0.88); border: 1px solid #555; padding: 3px 6px; gap: 8px; }
+    .plat-win { position: absolute; background: #dedede; border: 1px solid #222; box-shadow: 2px 2px 0 rgba(0,0,0,0.35); min-width: 260px; z-index: 2000; display: flex; flex-direction: column; }
+    .plat-win.maximized { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; }
+    .plat-title { height: 20px; flex-shrink: 0; background: repeating-linear-gradient(to bottom, #fff 0, #fff 1px, #999 1px, #999 2px); border-bottom: 1px solid #555; display: flex; align-items: center; justify-content: space-between; padding: 0 5px; }
+    .plat-close, .plat-zoom { width: 12px; height: 12px; background: #dedede; border: 1px solid #222; box-shadow: inset 1px 1px 0 #fff; position: relative; }
+    .plat-zoom::after { content: ""; position: absolute; top: 0; left: 0; width: 6px; height: 6px; border-right: 1px solid #222; border-bottom: 1px solid #222; }
+    .plat-ttext { background: #dedede; padding: 0 6px; font-weight: bold; font-size: 11px; }
+    .plat-body { padding: 12px; background: #ededed; font-size: 12px; line-height: 1.45; flex: 1; display: flex; flex-direction: column; overflow: auto; }
+    .plat-btn { margin-top: 8px; padding: 3px 12px; background: #dedede; border: 1px solid #222; box-shadow: inset 1px 1px 0 #fff; font-family: inherit; font-weight: bold; }
+    .plat-input { width: 100%; padding: 3px 5px; border: 1px solid #555; background: #fff; font-family: inherit; margin-top: 6px; user-select: text; }
+    .txt-area { width: 100%; flex: 1; min-height: 190px; border: 1px solid #555; background: #fff; padding: 6px; font-family: "Courier New", monospace; font-size: 12px; resize: none; user-select: text; }
+    .folder-grid { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 14px; flex: 1; min-height: 130px; background: #fff; border: 1px solid #777; padding: 10px; }
+    .f-child { width: 74px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 11px; cursor: pointer; }
+    .qt-frame { flex: 1; display: flex; flex-direction: column; background: linear-gradient(180deg, #dcdcdc 0%, #b4b4b4 100%); padding: 6px 8px 10px 8px; border-top: 1px solid #fff; }
+    .qt-screen { flex: 1; min-height: 140px; background: #000; border: 2px inset #666; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .qt-scrub-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; background: #e6e6e6; border: 1px inset #888; padding: 2px 6px; flex-shrink: 0; }
+    .qt-scrub { flex: 1; height: 6px; accent-color: #4b4b9c; }
+    .qt-deck { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 4px 6px; background: linear-gradient(180deg, #ececec 0%, #bdbdbd 100%); border: 1px solid #777; border-radius: 0 0 12px 12px; flex-shrink: 0; }
+    .qt-btns { display: flex; gap: 4px; align-items: center; }
+    .qt-cbtn { width: 24px; height: 24px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff, #b0b0b0); border: 1px solid #555; font-size: 9px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+    .qt-cbtn.play { width: 30px; height: 30px; font-size: 11px; }
+    .web-bar { display: flex; gap: 4px; padding: 5px; background: #d4d4d4; border-bottom: 1px solid #777; align-items: center; flex-shrink: 0; }
+    .web-url { flex: 1; padding: 2px 5px; border: 1px solid #555; background: #fff; font-family: inherit; font-size: 11px; user-select: text; }
+    .web-page { flex: 1; background: #fff; padding: 14px; min-height: 250px; overflow-y: auto; font-family: "Times New Roman", Georgia, serif; user-select: text; }
+    .g-logo { font-size: 32px; font-weight: bold; letter-spacing: -1px; margin-bottom: 10px; }
+    .g-link { color: #0000cc; text-decoration: underline; cursor: pointer; font-weight: bold; font-size: 13px; }
+    #balloon { position: fixed; background: #ffffcc; border: 1px solid #000; border-radius: 8px; padding: 5px 9px; font-size: 11px; pointer-events: none; display: none; z-index: 8000; max-width: 200px; }
+  </style>
+</head>
+<body>
+  <div id="monitor-frame">
+    <div id="boot-overlay">
+      <div class="boot-wrap">
+        <img id="boot-screen-img" src="Boot Screen.png" alt="TetOS 4.1" />
+        <div class="boot-bottom">
+          <img id="welcome-text-img" src="Welcome Text.png" alt="Welcome to Teto Territory" />
+          <img id="starting-text-img" src="Starting Text.png" alt="Starting Up TetOS" />
+          <div class="track" id="track"><div class="fill" id="fill"></div></div>
+        </div>
+      </div>
+    </div>
+    <div id="power-overlay"></div>
+    <div id="menubar">
+      <div class="menu-left" id="menu-left"></div>
+      <div class="menu-right"><span id="clock">6:20 PM</span><div class="v-sep"></div><span>Finder</span></div>
+    </div>
+    <div id="desktop">
+      <div id="marquee"></div>
+      <div class="desk-item" id="trash-icon" style="right:18px;bottom:16px">
+        <div class="trash-svg" id="trash-gfx"></div>
+        <div class="desk-label">Trash</div>
+      </div>
+    </div>
+    <div id="ctx-menu"></div>
+  </div>
+  <div id="balloon"></div>
+  <input type="file" id="import-picker" accept=".txt,.png,.jpg,.jpeg,.gif,.mp3,.mp4,.wav" style="display:none" />
+  <input type="file" id="bg-picker" accept=".png,.jpg,.jpeg,.gif" style="display:none" />
+  <script>
+    const frame = document.getElementById("monitor-frame"), desktop = document.getElementById("desktop"), marquee = document.getElementById("marquee"), balloon = document.getElementById("balloon"), ctxMenu = document.getElementById("ctx-menu");
+    const importPicker = document.getElementById("import-picker"), bgPicker = document.getElementById("bg-picker"), trashIcon = document.getElementById("trash-icon"), trashGfx = document.getElementById("trash-gfx");
+    let items = [], trash = [], clipboard = null, count = 0, topZ = 2000, balloonsOn = false, ctxPos = { x: 40, y: 40 }, activeQT = null, frameDelay = 16, lastFrame = 0;
+    const LABELS = ["#8fb4e8", "#e88f9e", "#9ce88f", "#e8d68f", "#c58fe8"];
+
+    function throttle() {
+      const now = performance.now();
+      if (now - lastFrame < frameDelay) return false;
+      lastFrame = now; return true;
+    }
+
+    const VIEW_ITEMS = [["as Icons","v-icons",0,1],["as Buttons","v-buttons"],["as List","v-list"],["-"],["Clean Up","cleanup"],["Arrange","arrange",1],["-"],["Desktop Background...","vopts"]];
+    const MOVIE_ITEMS = [["Loop","qt-loop"],["-"],["Half Size","qt-half"],["Normal Size","qt-norm"],["Double Size","qt-dbl"],["Full Screen...","qt-full"],["-"],["Show Sound Controls","qt-snd"],["Get Movie Properties","qt-prop"]];
+
+    const MENUS = {
+      File: [["New Folder","new"],["New Text File","new-txt"],["New Web Shortcut...","new-web"],["Import File...","imp"],["Open","open",0,0,1],["Move To Trash","trash",0,0,1],["Close Window","closew"],["-"],["Get Info","info",1,0,1],["Label","label",1,0,1],["Duplicate","dup",0,0,1],["-"],["Find...","find"],["Search Internet...","web"]],
+      Edit: [["Undo",0],["-"],["Cut","cut",0,0,1],["Copy","copy",0,0,1],["Paste","paste"],["Clear","clear",0,0,1],["Select All","selall"],["Show Clipboard","clip"],["-"],["Desktop Background...","prefs"]],
+      View: VIEW_ITEMS,
+      Window: [["Zoom / Full Screen","zoomw"],["Desktop","desk",0,1]],
+      Special: [["Empty Trash...","empty"],["-"],["Advanced / Performance...","perf"],["-"],["Sleep","sleep"],["Restart","restart"],["Shut Down","shutdown"]],
+      Help: [["Help Center","helpc"],["-"],["Show Balloons","balloons"],["-"],["TetOS Help","thelp"]]
+    };
+
+    function buildDropdown(d, list) {
+      d.innerHTML = "";
+      list.forEach(([label, cmd, sub, chk, needsSel]) => {
+        if (label === "-") { d.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" })); return; }
+        const it = document.createElement("div");
+        it.className = "drop-item" + (cmd === 0 || needsSel ? " disabled" : "") + (sub ? " sub" : "") + (chk ? " checked" : "");
+        it.textContent = label;
+        if (cmd) it.dataset.cmd = cmd;
+        if (needsSel) it.dataset.needssel = "1";
+        d.appendChild(it);
+      });
+    }
+
+    const menuLeft = document.getElementById("menu-left");
+    Object.entries(MENUS).forEach(([name, list]) => {
+      const m = document.createElement("div");
+      m.className = "menu-item";
+      const lbl = document.createElement("span");
+      lbl.textContent = name;
+      m.appendChild(lbl);
+      const d = document.createElement("div"); d.className = "dropdown";
+      if (name === "View") { m.id = "view-movie-menu"; d.id = "view-movie-drop"; lbl.id = "view-movie-lbl"; }
+      buildDropdown(d, list);
+      m.appendChild(d); menuLeft.appendChild(m);
+    });
+
+    function setActiveApp(mode, qtRef = null) {
+      activeQT = qtRef;
+      const lbl = document.getElementById("view-movie-lbl"), drop = document.getElementById("view-movie-drop");
+      if (mode === "qt") {
+        lbl.textContent = "Movie";
+        buildDropdown(drop, MOVIE_ITEMS);
+        const mEl = qtRef && qtRef.win.querySelector("#m-el");
+        if (mEl && mEl.loop) drop.querySelector('[data-cmd="qt-loop"]').classList.add("checked");
+      } else {
+        lbl.textContent = "View";
+        buildDropdown(drop, VIEW_ITEMS);
+      }
+    }
+
+    function updateMenus() {
+      const hasSel = items.some(f => f.el && f.el.classList.contains("selected"));
+      document.querySelectorAll("[data-needssel]").forEach(el => el.classList.toggle("disabled", !hasSel));
+      document.querySelector('[data-cmd="empty"]').classList.toggle("disabled", trash.length === 0);
+      document.querySelector('[data-cmd="paste"]').classList.toggle("disabled", !clipboard);
+      trashGfx.classList.toggle("full", trash.length > 0);
+    }
+
+    function moveToTrash(obj) {
+      if (obj.el) { obj.el.remove(); obj.el = null; }
+      trash.push(obj);
+      items = items.filter(x => x !== obj);
+      updateMenus();
+    }
+
+    trashIcon.onmousedown = (e) => { e.stopPropagation(); items.forEach(f => f.el && f.el.classList.remove("selected")); trashIcon.classList.add("selected"); };
+    trashIcon.ondblclick = (e) => {
+      e.stopPropagation();
+      const w = openWin("Trash", `<div style="font-size:11px;margin-bottom:6px">${trash.length} items in Trash</div><div class="folder-grid" id="tg"></div><div><button class="plat-btn" id="t-emp">Empty Trash</button></div>`, 340);
+      const renderT = () => {
+        const g = w.querySelector("#tg");
+        g.innerHTML = trash.length ? "" : "<span style='color:#666'>Trash is empty.</span>";
+        trash.forEach((it, idx) => {
+          const c = document.createElement("div"); c.className = "f-child";
+          c.innerHTML = (it.kind === "folder" ? `<div class="folder-svg"></div>` : `<div class="file-svg">${it.ext}</div>`) + `<div>${it.name}<br><u style="color:#335599">Restore</u></div>`;
+          c.onclick = () => { trash.splice(idx, 1); createItem({ ...it, x: 40, y: 40 }); renderT(); };
+          g.appendChild(c);
+        });
+      };
+      renderT();
+      w.querySelector("#t-emp").onclick = () => { trash.length = 0; updateMenus(); renderT(); };
+    };
+    function createItem(opts) {
+      count++;
+      const obj = { id: Date.now() + Math.random(), kind: opts.kind || "folder", ext: opts.ext || "DIR", name: opts.name || (opts.kind === "txt" ? `untitled ${count}.txt` : `untitled folder ${count}`), content: opts.content ?? "", url: opts.url || "", colorIdx: opts.colorIdx || 0, children: opts.children || [], el: null };
+      const el = document.createElement("div");
+      el.className = "desk-item";
+      el.style.left = (opts.x ?? 24 + ((count - 1) % 5) * 98) + "px";
+      el.style.top = (opts.y ?? 20 + Math.floor((count - 1) / 5) * 85) + "px";
+      el.style.setProperty("--lbl", LABELS.at(obj.colorIdx));
+      el.innerHTML = (obj.kind === "folder" ? `<div class="folder-svg"></div>` : `<div class="file-svg">${obj.ext.toUpperCase()}</div>`) + `<div class="desk-label">${obj.name}</div>`;
+      obj.el = el; items.push(obj); desktop.appendChild(el);
+
+      el.addEventListener("mousedown", (e) => {
+        e.stopPropagation(); trashIcon.classList.remove("selected"); setActiveApp("finder");
+        if (!e.shiftKey && !(e.button === 2 && el.classList.contains("selected"))) items.forEach(f => f.el && f.el.classList.remove("selected"));
+        el.classList.add("selected"); updateMenus();
+        if (e.button !== 0) return;
+        let sx = e.clientX - el.offsetLeft, sy = e.clientY - el.offsetTop, dropTarget = null, overTrash = false;
+        const move = (ev) => {
+          if (!throttle()) return;
+          el.style.left = Math.max(0, ev.clientX - sx) + "px"; el.style.top = Math.max(0, ev.clientY - sy) + "px";
+          items.forEach(t => t.el && t.el.classList.remove("drop-hover"));
+          trashIcon.classList.remove("drop-hover");
+          const tr = trashIcon.getBoundingClientRect();
+          overTrash = ev.clientX >= tr.left && ev.clientX <= tr.right && ev.clientY >= tr.top && ev.clientY <= tr.bottom;
+          if (overTrash) { trashIcon.classList.add("drop-hover"); dropTarget = null; return; }
+          dropTarget = items.find(t => t !== obj && t.kind === "folder" && t.el && ev.clientX >= t.el.getBoundingClientRect().left && ev.clientX <= t.el.getBoundingClientRect().right && ev.clientY >= t.el.getBoundingClientRect().top && ev.clientY <= t.el.getBoundingClientRect().bottom);
+          if (dropTarget) dropTarget.el.classList.add("drop-hover");
+        };
+        const up = () => {
+          window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+          trashIcon.classList.remove("drop-hover");
+          if (overTrash) { moveToTrash(obj); return; }
+          if (dropTarget) { dropTarget.el.classList.remove("drop-hover"); dropTarget.children.push(obj); el.remove(); obj.el = null; items = items.filter(x => x !== obj); updateMenus(); }
+        };
+        window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+      });
+      el.addEventListener("dblclick", (e) => { e.stopPropagation(); openItem(obj); });
+      updateMenus(); return obj;
+    }
+
+    function openWin(title, html, width = 300, rawBody = false, onFocus = null) {
+      const w = document.createElement("div");
+      w.className = "plat-win"; w.style.width = width + "px";
+      w.style.left = (70 + (topZ % 5) * 18) + "px"; w.style.top = (36 + (topZ % 5) * 16) + "px"; w.style.zIndex = ++topZ;
+      w.innerHTML = `<div class="plat-title"><div class="plat-close" title="Close"></div><div class="plat-ttext">${title}</div><div class="plat-zoom" title="Fit to Desktop"></div></div>` + (rawBody ? html : `<div class="plat-body">${html}</div>`);
+      desktop.appendChild(w);
+      w.querySelector(".plat-close").onclick = (e) => { e.stopPropagation(); w.remove(); setActiveApp("finder"); };
+      w.querySelector(".plat-zoom").onclick = (e) => { e.stopPropagation(); w.classList.toggle("maximized"); w.style.zIndex = ++topZ; };
+      w.addEventListener("mousedown", (e) => { e.stopPropagation(); if (Number(w.style.zIndex) < topZ) w.style.zIndex = ++topZ; if (onFocus) onFocus(w); else setActiveApp("finder"); });
+      const titleBar = w.querySelector(".plat-title");
+      titleBar.ondblclick = (e) => { if (!e.target.closest(".plat-close, .plat-zoom")) w.classList.toggle("maximized"); };
+      titleBar.onmousedown = (e) => {
+        if (e.target.closest(".plat-close, .plat-zoom") || e.button !== 0 || w.classList.contains("maximized")) return;
+        let sx = e.clientX - w.offsetLeft, sy = e.clientY - w.offsetTop;
+        const mv = (ev) => { if (!throttle()) return; w.style.left = Math.max(0, ev.clientX - sx) + "px"; w.style.top = Math.max(0, ev.clientY - sy) + "px"; };
+        const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
+        window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+      };
+      if (onFocus) onFocus(w); else setActiveApp("finder");
+      return w;
+    }
+
+    function openItem(obj) {
+      if (obj.kind === "folder") {
+        const w = openWin(obj.name, `<div style="font-size:11px;margin-bottom:6px">${obj.children.length} items inside (right-click item to eject)</div><div class="folder-grid" id="fg"></div>`, 340);
+        const grid = w.querySelector("#fg");
+        const render = () => {
+          grid.innerHTML = obj.children.length ? "" : "<span style='color:#666'>Empty folder. Drag files onto this folder icon to put them inside.</span>";
+          obj.children.forEach((ch, idx) => {
+            const c = document.createElement("div"); c.className = "f-child";
+            c.innerHTML = (ch.kind === "folder" ? `<div class="folder-svg"></div>` : `<div class="file-svg">${ch.ext}</div>`) + `<div>${ch.name}</div>`;
+            c.ondblclick = () => openItem(ch);
+            c.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); obj.children.splice(idx, 1); createItem({ ...ch, x: 40, y: 40 }); render(); };
+            grid.appendChild(c);
+          });
+        };
+        render();
+      } else if (obj.kind === "txt") {
+        const w = openWin(`SimpleText - ${obj.name}`, `<textarea class="txt-area" id="ta">${obj.content}</textarea><div style="display:flex;gap:8px"><button class="plat-btn" id="t-save">Save</button><button class="plat-btn" id="t-exp">Export .txt</button></div>`, 360);
+        const ta = w.querySelector("#ta");
+        w.querySelector("#t-save").onclick = () => { obj.content = ta.value; };
+        w.querySelector("#t-exp").onclick = () => { obj.content = ta.value; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ta.value], { type: "text/plain" })); a.download = obj.name.endsWith(".txt") ? obj.name : obj.name + ".txt"; a.click(); };
+      } else if (obj.kind === "img") {
+        openWin(`PictureViewer - ${obj.name}`, `<div style="flex:1;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid #777;padding:6px;overflow:hidden"><img src="${obj.url}" style="max-width:100%;max-height:100%;object-fit:contain;display:block"></div>`, 340);
+      } else if (obj.kind === "web") {
+        openBrowser(obj.url, obj.name);
+      } else if (obj.kind === "media") {
+        const isVid = obj.ext === "MP4";
+        const mediaTag = isVid ? `<video id="m-el" src="${obj.url}" style="width:100%;height:100%;max-height:100%;object-fit:contain;display:block"></video>` : `<div style="padding:26px;color:#fff;text-align:center">Audio Track: ${obj.name}<audio id="m-el" src="${obj.url}"></audio></div>`;
+        const qtHtml = `<div class="qt-frame"><div class="qt-screen">${mediaTag}</div><div class="qt-scrub-row"><span style="font-size:10px" id="qt-time">0:00</span><input type="range" class="qt-scrub" id="qt-bar" value="0" min="0" max="100"></div><div class="qt-deck"><div style="display:flex;align-items:center;gap:4px;font-size:10px">Vol<input type="range" id="qt-vol" min="0" max="1" step="0.05" value="1" style="width:52px"></div><div class="qt-btns"><button class="qt-cbtn" id="qt-b0">|&lt;</button><button class="qt-cbtn" id="qt-rew">&lt;&lt;</button><button class="qt-cbtn play" id="qt-pp">▶</button><button class="qt-cbtn" id="qt-ff">&gt;&gt;</button><button class="qt-cbtn" id="qt-end">&gt;|</button></div><button class="qt-cbtn" id="qt-fs" title="Fit to Desktop">[ ]</button></div></div>`;
+        const w = openWin(obj.name, qtHtml, 340, true, (winEl) => setActiveApp("qt", { win: winEl, obj }));
+        const m = w.querySelector("#m-el"), pp = w.querySelector("#qt-pp"), bar = w.querySelector("#qt-bar"), tm = w.querySelector("#qt-time");
+        m.play().then(() => pp.textContent = "❚❚").catch(() => {});
+        pp.onclick = () => { if (m.paused) { m.play(); pp.textContent = "❚❚"; } else { m.pause(); pp.textContent = "▶"; } };
+        w.querySelector("#qt-b0").onclick = () => { m.currentTime = 0; };
+        w.querySelector("#qt-rew").onclick = () => { m.currentTime = Math.max(0, m.currentTime - 5); };
+        w.querySelector("#qt-ff").onclick = () => { m.currentTime = Math.min(m.duration || 0, m.currentTime + 5); };
+        w.querySelector("#qt-end").onclick = () => { m.pause(); m.currentTime = m.duration || 0; pp.textContent = "▶"; };
+        w.querySelector("#qt-fs").onclick = () => w.classList.toggle("maximized");
+        w.querySelector("#qt-vol").oninput = (e) => { m.volume = e.target.value; };
+        m.ontimeupdate = () => { if (m.duration) bar.value = (m.currentTime / m.duration) * 100; const s = Math.floor(m.currentTime); tm.textContent = `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`; };
+        bar.oninput = () => { if (m.duration) m.currentTime = (bar.value / 100) * m.duration; };
+      }
+    }
+    function openBrowser(startUrl = "", customTitle = "Netscape - TetoSearch!") {
+      const HOST = "https:" + "//en." + "wikipedia.org";
+      const w = openWin(customTitle, `<div class="web-bar"><button class="plat-btn" style="margin:0;padding:2px 7px" id="b-home">Home</button><input class="web-url" id="b-url" value="${startUrl || "tetosearch.teto"}"><button class="plat-btn" style="margin:0;padding:2px 7px" id="b-go">Go</button></div><div class="web-page" id="b-view"></div>`, 440, true);
+      const view = w.querySelector("#b-view"), urlBar = w.querySelector("#b-url");
+
+      function loadEmbed(rawUrl) {
+        const clean = rawUrl.replace(/^https?:\/\//i, "");
+        const u = "https:" + "//" + clean;
+        urlBar.value = u;
+        view.style.padding = "0";
+        view.style.display = "flex";
+        view.style.flexDirection = "column";
+        const isBlockedHost = /^(www\.)?(google|youtube|discord|instagram|twitter|x|tiktok|reddit|facebook)\./i.test(clean);
+        if (isBlockedHost) {
+          view.style.padding = "16px";
+          view.innerHTML = `<div style="font-family:sans-serif;line-height:1.5"><div style="background:#ffffcc;border:1px solid #999;padding:8px;margin-bottom:10px"><b>Site Security Notice:</b> <code>${clean}</code> blocks iframe embedding (X-Frame-Options).</div><button class="plat-btn" id="ext-go">Open ${clean} in New Tab &gt;&gt;</button> <button class="plat-btn" id="teto-go">Search "${clean.split(".")[0]}" in TetoSearch</button></div>`;
+          view.querySelector("#ext-go").onclick = () => window["open"](u, "_blank");
+          view.querySelector("#teto-go").onclick = () => runSearch(clean.split(".")[0], false);
+          return;
+        }
+        view.innerHTML = `<div style="background:#ffffcc;padding:4px 8px;font-family:sans-serif;font-size:11px;border-bottom:1px solid #999;display:flex;justify-content:space-between;flex-shrink:0"><span>Embedded View</span><a href="${u}" target="_blank" style="color:#00c">Open externally if blank &gt;&gt;</a></div><iframe src="${u}" style="width:100%;flex:1;border:none"></iframe>`;
+      }
+
+      function showHome() {
+        view.style.display = "block"; view.style.padding = "14px"; urlBar.value = "tetosearch.teto";
+        view.innerHTML = `<div style="text-align:center;padding-top:14px"><div class="g-logo"><span style="color:#d62839">T</span><span style="color:#335599">e</span><span style="color:#d69e00">t</span><span style="color:#d62839">o</span><span style="color:#008000">S</span><span style="color:#d62839">e</span><span style="color:#335599">a</span><span style="color:#d69e00">r</span><span style="color:#008000">c</span><span style="color:#d62839">h</span><span style="color:#335599">!</span></div><div style="background:#eee;padding:12px;border:1px solid #ccc;max-width:340px;margin:0 auto">Search the web or enter a URL:<br><input id="g-q" style="width:92%;padding:3px;margin:6px 0;border:1px solid #555;user-select:text" placeholder="Search anything or type site.com..."><br><button class="plat-btn" id="g-s">Teto Search</button> <button class="plat-btn" id="g-l">I'm Feeling Lucky</button></div></div>`;
+        const qIn = view.querySelector("#g-q");
+        view.querySelector("#g-s").onclick = () => runSearch(qIn.value, false);
+        view.querySelector("#g-l").onclick = () => runSearch(qIn.value, true);
+        qIn.onkeydown = (ev) => { if (ev.key === "Enter") runSearch(qIn.value, false); };
+      }
+
+      async function openArticle(title, backQ) {
+        view.style.display = "block"; view.style.padding = "14px"; urlBar.value = `tetosearch.teto/wiki/${encodeURIComponent(title)}`;
+        view.innerHTML = `<div style="padding:20px;text-align:center">Loading "${title}"...</div>`;
+        try {
+          const d = await (await fetch(`${HOST}/api/rest_v1/page/summary/${encodeURIComponent(title)}`)).json();
+          const img = d.thumbnail ? `<img src="${d.thumbnail.source}" style="float:right;max-width:120px;margin:0 0 8px 12px;border:1px solid #777">` : "";
+          view.innerHTML = `<div style="margin-bottom:8px"><span class="g-link" id="p-back">&lt;&lt; Back</span></div><hr style="margin-bottom:10px">${img}<h2>${d.title || title}</h2><p style="line-height:1.5;margin-top:8px">${d.extract || "No summary available."}</p>`;
+        } catch { view.innerHTML = `<span class="g-link" id="p-back">&lt;&lt; Back</span><p>Could not load page.</p>`; }
+        view.querySelector("#p-back").onclick = () => runSearch(backQ, false);
+      }
+
+      async function runSearch(raw, lucky) {
+        const q = (raw || "Kasane Teto").trim();
+        if (/^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(q) && !q.includes(" ")) { loadEmbed(q); return; }
+        view.style.display = "block"; view.style.padding = "14px"; urlBar.value = `tetosearch.teto/search?q=${encodeURIComponent(q)}`;
+        view.innerHTML = `<div style="padding:20px;text-align:center">Searching for <b>"${q}"</b>...</div>`;
+        try {
+          const data = await (await fetch(`${HOST}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&utf8=&format=json&origin=*`)).json();
+          const hits = (data.query && data.query.search) || [];
+          const firstHit = hits.at(0);
+          if (lucky && firstHit) { openArticle(firstHit.title, q); return; }
+          let html = `<div style="background:#eee;padding:6px;margin-bottom:10px"><b>TetoSearch</b> results for <b>"${q}"</b> <span class="g-link" style="font-size:11px" id="s-new">[New Search]</span></div>`;
+          hits.forEach((h, i) => html += `<div style="margin-bottom:10px"><div class="g-link" data-i="${i}">${h.title}</div><div style="font-size:12px">${h.snippet.replace(/<[^>]*>/g, "")}...</div></div>`);
+          view.innerHTML = html;
+          view.querySelector("#s-new").onclick = showHome;
+          view.querySelectorAll("[data-i]").forEach(el => el.onclick = () => openArticle(hits.at(Number(el.dataset.i)).title, q));
+        } catch { view.innerHTML = `<span class="g-link" id="s-new">&lt;&lt; Back</span><p style="margin-top:8px">Network error: Make sure your device is connected to the internet.</p>`; view.querySelector("#s-new").onclick = showHome; }
+      }
+
+      w.querySelector("#b-home").onclick = showHome;
+      w.querySelector("#b-go").onclick = () => urlBar.value === "tetosearch.teto" ? showHome() : runSearch(urlBar.value, false);
+      if (startUrl) loadEmbed(startUrl); else showHome();
+    }
+    importPicker.onchange = (e) => {
+      const f = e.target.files.item(0); if (!f) return;
+      const ext = f.name.split(".").pop().toUpperCase();
+      if (ext === "TXT") {
+        const r = new FileReader();
+        r.onload = () => createItem({ kind: "txt", ext: "TXT", name: f.name, content: r.result, x: ctxPos.x, y: ctxPos.y });
+        r.readAsText(f);
+      } else {
+        const kind = ["PNG","JPG","JPEG","GIF"].includes(ext) ? "img" : "media";
+        createItem({ kind, ext, name: f.name, url: URL.createObjectURL(f), x: ctxPos.x, y: ctxPos.y });
+      }
+      importPicker.value = "";
+    };
+
+    bgPicker.onchange = (e) => {
+      const f = e.target.files.item(0); if (!f) return;
+      frame.style.backgroundImage = `url("${URL.createObjectURL(f)}")`;
+      bgPicker.value = "";
+    };
+
+    function openBgChanger() {
+      const w = openWin("Desktop Background", `Load custom PNG, JPG, or GIF:<br><button class="plat-btn" id="bg-load">Choose Image...</button><br><br>Fit style:<br><button class="plat-btn" id="bg-tile">Tiled</button> <button class="plat-btn" id="bg-fill">Fill Screen</button> <button class="plat-btn" id="bg-def">Reset Teto Robots</button>`, 300);
+      w.querySelector("#bg-load").onclick = () => bgPicker.click();
+      w.querySelector("#bg-tile").onclick = () => { frame.style.backgroundSize = "auto"; frame.style.backgroundRepeat = "repeat"; };
+      w.querySelector("#bg-fill").onclick = () => { frame.style.backgroundSize = "cover"; frame.style.backgroundRepeat = "no-repeat"; };
+      w.querySelector("#bg-def").onclick = () => { frame.style.backgroundImage = 'url("256.png")'; frame.style.backgroundSize = "auto calc((100% - 22px) / 4)"; frame.style.backgroundRepeat = "round"; };
+    }
+
+    function openShortcutMaker() {
+      const w = openWin("New Web Shortcut", `Shortcut Name:<input class="plat-input" id="sc-name" placeholder="My Site"><br>URL:<input class="plat-input" id="sc-url" placeholder="example.com"><button class="plat-btn" id="sc-ok">Create Shortcut</button>`, 300);
+      w.querySelector("#sc-ok").onclick = () => {
+        const nm = w.querySelector("#sc-name").value.trim() || "Web Link";
+        const u = w.querySelector("#sc-url").value.trim() || "tetosearch.teto";
+        createItem({ kind: "web", ext: "URL", name: nm, url: u, x: ctxPos.x, y: ctxPos.y });
+        w.remove();
+      };
+    }
+
+    function openPerfOptimizer() {
+      const w = openWin("Advanced Performance", `Target Frame Rate (prevents high-Hz lag):<br><button class="plat-btn" data-fps="8">120 FPS (Uncapped)</button> <button class="plat-btn" data-fps="16">60 FPS (Smooth)</button> <button class="plat-btn" data-fps="33">30 FPS (Saver)</button><br><br><label><input type="checkbox" id="fx-tog"> Disable UI Shadows &amp; Animations</label><div id="fps-st" style="margin-top:8px;font-size:11px;color:#335599">Current cap: ${Math.round(1000/frameDelay)} FPS</div>`, 320);
+      const tog = w.querySelector("#fx-tog");
+      tog.checked = frame.classList.contains("no-fx");
+      tog.onchange = () => frame.classList.toggle("no-fx", tog.checked);
+      w.querySelectorAll("[data-fps]").forEach(b => b.onclick = () => { frameDelay = Number(b.dataset.fps); w.querySelector("#fps-st").textContent = `Current cap: ${Math.round(1000/frameDelay)} FPS`; });
+    }
+
+    desktop.onmousedown = (e) => {
+      if (e.target !== desktop || e.button !== 0) return;
+      setActiveApp("finder"); trashIcon.classList.remove("selected");
+      items.forEach(f => f.el && f.el.classList.remove("selected")); updateMenus();
+      const rect = desktop.getBoundingClientRect(), ox = e.clientX - rect.left, oy = e.clientY - rect.top;
+      marquee.style.cssText = `display:block;left:${ox}px;top:${oy}px;width:0;height:0`;
+      const mv = (ev) => {
+        if (!throttle()) return;
+        const cx = ev.clientX - rect.left, cy = ev.clientY - rect.top, l = Math.min(ox, cx), t = Math.min(oy, cy), w = Math.abs(cx - ox), h = Math.abs(cy - oy);
+        marquee.style.left = l + "px"; marquee.style.top = t + "px"; marquee.style.width = w + "px"; marquee.style.height = h + "px";
+        items.forEach(f => f.el && f.el.classList.toggle("selected", l < f.el.offsetLeft + f.el.offsetWidth && l + w > f.el.offsetLeft && t < f.el.offsetTop + f.el.offsetHeight && t + h > f.el.offsetTop));
+        updateMenus();
+      };
+      const up = () => { marquee.style.display = "none"; window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
+      window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+    };
+
+    window.oncontextmenu = (e) => {
+      e.preventDefault(); closeAll();
+      const itemEl = e.target.closest(".desk-item"), winEl = e.target.closest(".plat-win"), r = frame.getBoundingClientRect();
+      ctxPos = { x: Math.max(10, e.clientX - r.left), y: Math.max(10, e.clientY - r.top - 22) };
+      let list = itemEl && itemEl.id !== "trash-icon" ? [["Open","open"],["Move To Trash","trash"],["-"],["Get Info","info"],["Label","label"],["Duplicate","dup"],["Copy","copy"]]
+        : winEl ? [["Zoom / Full Screen","zoomw"],["Close Window","closew"]]
+        : [["New Folder","new-here"],["New Text File","new-txt"],["New Web Shortcut...","new-web"],["Import File...","imp"],["-"],["Desktop Background...","vopts"],["Advanced / Performance...","perf"],["Clean Up","cleanup"]];
+      ctxMenu.innerHTML = "";
+      list.forEach(([label, cmd]) => {
+        if (label === "-") { ctxMenu.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" })); return; }
+        const d = document.createElement("div"); d.className = "drop-item"; d.textContent = label; d.dataset.cmd = cmd; ctxMenu.appendChild(d);
+      });
+      ctxMenu.style.left = Math.min(frame.clientWidth - 180, Math.max(0, e.clientX - r.left)) + "px";
+      ctxMenu.style.top = Math.min(frame.clientHeight - 200, Math.max(0, e.clientY - r.top)) + "px";
+      ctxMenu.classList.add("open");
+    };
+    function runCmd(c, el) {
+      const selList = items.filter(f => f.el && f.el.classList.contains("selected"));
+      const firstSel = selList.at(0);
+      const mEl = activeQT ? activeQT.win.querySelector("#m-el") : null;
+      if (c === "new") createItem({ kind: "folder" });
+      else if (c === "new-here") createItem({ kind: "folder", x: ctxPos.x, y: ctxPos.y });
+      else if (c === "new-txt") { const f = createItem({ kind: "txt", ext: "TXT", x: ctxPos.x, y: ctxPos.y }); openItem(f); }
+      else if (c === "new-web") openShortcutMaker();
+      else if (c === "imp") importPicker.click();
+      else if (c === "open" && firstSel) openItem(firstSel);
+      else if (c === "trash" || c === "clear") selList.forEach(f => moveToTrash(f));
+      else if (c === "empty") { trash.length = 0; openWin("Trash", "Trash has been emptied."); }
+      else if (c === "closew") { const wins = document.querySelectorAll(".plat-win"); if (wins.length) { wins.item(wins.length - 1).remove(); setActiveApp("finder"); } }
+      else if (c === "zoomw") { const wins = document.querySelectorAll(".plat-win"); if (wins.length) wins.item(wins.length - 1).classList.toggle("maximized"); }
+      else if (c === "info" && firstSel) openWin(`${firstSel.name} Info`, `Kind: ${firstSel.ext}<br>Items inside: ${firstSel.children.length}`);
+      else if (c === "label" && firstSel) { firstSel.colorIdx = (firstSel.colorIdx + 1) % LABELS.length; firstSel.el.style.setProperty("--lbl", LABELS.at(firstSel.colorIdx)); }
+      else if (c === "dup" && firstSel) createItem({ ...firstSel, name: firstSel.name + " copy", x: firstSel.el.offsetLeft + 24, y: firstSel.el.offsetTop + 24, children: [...firstSel.children] });
+      else if (c === "copy" && firstSel) clipboard = { ...firstSel, cut: false };
+      else if (c === "cut" && firstSel) { clipboard = { ...firstSel, cut: true }; firstSel.el.remove(); items = items.filter(x => x !== firstSel); }
+      else if (c === "paste" && clipboard) { createItem({ ...clipboard, x: ctxPos.x, y: ctxPos.y }); if (clipboard.cut) clipboard = null; }
+      else if (c === "selall") items.forEach(f => f.el && f.el.classList.add("selected"));
+      else if (c === "clip") openWin("Clipboard", clipboard ? `Clipboard: "${clipboard.name}"` : "Clipboard is empty.");
+      else if (c === "find") { const w = openWin("Sherlock - Find", `<input class="plat-input" id="fi" placeholder="Search items..."><button class="plat-btn" id="fg">Find</button><div id="fo" style="margin-top:6px"></div>`); w.querySelector("#fg").onclick = () => { const q = w.querySelector("#fi").value.toLowerCase(); w.querySelector("#fo").textContent = items.filter(f => f.name.toLowerCase().includes(q)).map(f => f.name).join(", ") || "None found."; }; }
+      else if (c === "web") openBrowser();
+      else if (c === "prefs" || c === "vopts") openBgChanger();
+      else if (c === "perf") openPerfOptimizer();
+      else if (c.startsWith("v-")) { document.querySelectorAll('[data-cmd^="v-"]').forEach(v => v.classList.remove("checked")); el.classList.add("checked"); desktop.className = c === "v-buttons" ? "view-buttons" : c === "v-list" ? "view-list" : ""; }
+      else if (c === "cleanup" || c === "arrange") items.forEach((f, i) => { if (f.el) { f.el.style.left = (24 + (i % 5) * 98) + "px"; f.el.style.top = (20 + Math.floor(i / 5) * 85) + "px"; } });
+      else if (c === "qt-loop" && mEl) { mEl.loop = !mEl.loop; el.classList.toggle("checked", mEl.loop); }
+      else if (c === "qt-half" && activeQT) { activeQT.win.classList.remove("maximized"); activeQT.win.style.width = "240px"; }
+      else if (c === "qt-norm" && activeQT) { activeQT.win.classList.remove("maximized"); activeQT.win.style.width = "340px"; }
+      else if (c === "qt-dbl" && activeQT) { activeQT.win.classList.remove("maximized"); activeQT.win.style.width = "520px"; }
+      else if (c === "qt-full" && activeQT) {
+        const fs = openWin("Full Screen", `Movie Size: <select style="margin-left:6px"><option>Full Screen</option><option>Double</option></select><br><br>Mode: <label><input type="radio" name="qtm" checked> Normal</label> <label><input type="radio" name="qtm"> Slide Show</label><br><div style="text-align:right"><button class="plat-btn" id="fs-no">Cancel</button> <button class="plat-btn" id="fs-ok">OK</button></div>`, 270, false, () => setActiveApp("qt", activeQT));
+        fs.querySelector("#fs-no").onclick = () => fs.remove();
+        fs.querySelector("#fs-ok").onclick = () => { fs.remove(); activeQT.win.classList.add("maximized"); };
+      } else if (c === "qt-snd" && mEl) { mEl.controls = !mEl.controls; }
+      else if (c === "qt-prop" && activeQT) openWin("Movie Properties", `File: ${activeQT.obj.name}<br>Format: ${activeQT.obj.ext}`);
+      else if (c === "sleep") { const p = document.getElementById("power-overlay"); p.innerHTML = "TetOS is sleeping. Click to wake."; p.classList.add("active"); p.onclick = () => p.classList.remove("active"); }
+      else if (c === "shutdown") { const p = document.getElementById("power-overlay"); p.innerHTML = `Safe to turn off TetOS.<button class="plat-btn" id="rb">Restart</button>`; p.classList.add("active"); p.querySelector("#rb").onclick = () => { p.classList.remove("active"); boot(); }; }
+      else if (c === "restart") boot();
+      else if (c === "balloons") { balloonsOn = !balloonsOn; el.textContent = balloonsOn ? "Hide Balloons" : "Show Balloons"; }
+      else if (c === "helpc" || c === "thelp") openWin("TetOS Help", `<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><img src="AboutIcon.png" style="width:84px;image-rendering:pixelated;border:1px solid #777"><div><strong>TetOS 4.1</strong><br>Kasane Territory Edition</div></div>• Selecting QuickTime swaps <b>View</b> to <b>Movie</b> in the top bar.<br>• Click the top-right square on any window title bar to fit it inside the desktop.`);
+      updateMenus();
+    }
+
+    const overlay = document.getElementById("boot-overlay"), welcome = document.getElementById("welcome-text-img"), starting = document.getElementById("starting-text-img"), track = document.getElementById("track"), fill = document.getElementById("fill"), bar = document.getElementById("menubar"), clock = document.getElementById("clock");
+    function boot() {
+      frame.classList.remove("pattern-active"); bar.classList.remove("visible"); overlay.classList.remove("done");
+      welcome.style.display = "block"; starting.style.display = "none"; track.style.display = "none"; fill.style.transition = "none"; fill.style.width = "0%";
+      setTimeout(() => { frame.classList.add("pattern-active"); welcome.style.display = "none"; starting.style.display = "block"; track.style.display = "block"; requestAnimationFrame(() => { fill.style.transition = "width 2s linear"; fill.style.width = "100%"; }); }, 1400);
+      setTimeout(() => { overlay.classList.add("done"); bar.classList.add("visible"); }, 3600);
+    }
+    boot();
+    const tick = () => { const d = new Date(), h = d.getHours(), m = String(d.getMinutes()).padStart(2, "0"); clock.textContent = `${h % 12 || 12}:${m} ${h >= 12 ? "PM" : "AM"}`; };
+    tick(); setInterval(tick, 15000);
+    const closeAll = () => { document.querySelectorAll(".menu-item").forEach(i => i.classList.remove("open")); ctxMenu.classList.remove("open"); };
+    window.onclick = (e) => {
+      if (e.target.closest(".drop-item.disabled")) return;
+      const cmdEl = e.target.closest("[data-cmd]");
+      if (cmdEl) { runCmd(cmdEl.dataset.cmd, cmdEl); closeAll(); return; }
+      const menu = e.target.closest(".menu-item");
+      if (menu) { const open = menu.classList.contains("open"); closeAll(); if (!open) menu.classList.add("open"); return; }
+      closeAll();
+    };
+  </script>
+  <style>
+    #login-screen { position: absolute; inset: 0; z-index: 9800; background: #626996 url("256.png") 0 0 / auto 25% round; display: none; align-items: center; justify-content: center; }
+    #login-screen.active { display: flex; }
+    .login-box { width: 340px; background: #dedede; border: 1px solid #222; box-shadow: 3px 3px 0 rgba(0,0,0,0.4); }
+    .login-body { padding: 14px; background: #ededed; display: flex; flex-direction: column; gap: 8px; }
+    .acc-list { max-height: 130px; overflow-y: auto; background: #fff; border: 1px solid #555; padding: 4px; }
+    .acc-row { display: flex; align-items: center; gap: 10px; padding: 5px 8px; cursor: pointer; font-weight: bold; }
+    .acc-row:hover, .acc-row.sel { background: #335599; color: #fff; }
+    .pfp-box { width: 40px; height: 40px; border: 1px solid #333; background: #ccc url("AboutIcon.png") center/cover no-repeat; flex-shrink: 0; image-rendering: pixelated; }
+    .swatch { width: 20px; height: 20px; border: 1px solid #222; display: inline-block; cursor: pointer; margin-right: 4px; }
+    .custom-ico { width: 38px; height: 38px; object-fit: contain; image-rendering: pixelated; }
+  </style>
+  <div id="login-screen">
+    <div class="login-box">
+      <div class="plat-title"><div style="width:12px"></div><div class="plat-ttext" id="auth-title">TetOS 4.1 Multiple Users</div><div style="width:12px"></div></div>
+      <div class="login-body" id="auth-body"></div>
+    </div>
+  </div>
+  <input type="file" id="pfp-picker" accept=".png,.jpg,.jpeg,.gif,.ico" style="display:none" />
+  <input type="file" id="ico-picker" accept=".ico,.png,.jpg,.jpeg,.gif" style="display:none" />
+  <script>
+    const loginScreen = document.getElementById("login-screen"), authBody = document.getElementById("auth-body"), authTitle = document.getElementById("auth-title");
+    const pfpPicker = document.getElementById("pfp-picker"), icoPicker = document.getElementById("ico-picker");
+    const STORE_KEY = "tetos_accounts_v1";
+    let accounts = JSON.parse(localStorage.getItem(STORE_KEY) || "[]"), currentUser = null, isLocked = false, icoTarget = null;
+    if (!accounts.length) {
+      accounts = [{ name: "Kasane Teto", pass: "", pfp: "", items: [] }];
+      localStorage.setItem(STORE_KEY, JSON.stringify(accounts));
+    }
+
+    function saveAccounts() {
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(accounts)); } catch {}
+    }
+
+    function serializeNode(obj) {
+      return {
+        kind: obj.kind, ext: obj.ext, name: obj.name, content: obj.content || "",
+        url: obj.url && obj.url.startsWith("blob:") ? "" : (obj.url || ""),
+        colorIdx: obj.colorIdx || 0, customIcon: obj.customIcon || "",
+        x: obj.el ? obj.el.offsetLeft : 40, y: obj.el ? obj.el.offsetTop : 40,
+        children: (obj.children || []).map(serializeNode)
+      };
+    }
+
+    function autoSaveUser() {
+      if (!currentUser) return;
+      currentUser.items = items.map(serializeNode);
+      saveAccounts();
+    }
+    setInterval(autoSaveUser, 3000);
+
+    function clearDesktopItems() {
+      items.forEach(i => i.el && i.el.remove());
+      items.length = 0; trash.length = 0; count = 0;
+      document.querySelectorAll(".plat-win").forEach(w => w.remove());
+      updateMenus();
+    }
+
+    function applyCustomIcon(obj) {
+      if (!obj.el) return;
+      if (obj.customIcon) {
+        const old = obj.el.querySelector(".folder-svg, .file-svg, .custom-ico");
+        if (old) old.outerHTML = `<img class="custom-ico" src="${obj.customIcon}">`;
+      }
+    }
+
+    function restoreNode(data, addToDesk = true) {
+      const children = (data.children || []).map(ch => restoreNode(ch, false));
+      if (!addToDesk) return { id: Date.now() + Math.random(), ...data, children, el: null };
+      const obj = createItem({ ...data, children });
+      if (data.customIcon) { obj.customIcon = data.customIcon; applyCustomIcon(obj); }
+      return obj;
+    }
+
+    function loadUserSession(acc) {
+      currentUser = acc; isLocked = false;
+      loginScreen.classList.remove("active");
+      bar.classList.add("visible");
+      clearDesktopItems();
+      (acc.items || []).forEach(n => restoreNode(n, true));
+      const lo = document.querySelector('[data-cmd="logout"]');
+      if (lo) lo.textContent = `Log Out ${acc.name}...`;
+      updateMenus();
+    }
+
+    function showAuthScreen(lockMode = false) {
+      isLocked = lockMode;
+      bar.classList.remove("visible");
+      closeAll();
+      loginScreen.classList.add("active");
+      if (lockMode && currentUser) {
+        authTitle.textContent = "Computer Locked";
+        const pfpStyle = currentUser.pfp ? `background-image:url('${currentUser.pfp}')` : "";
+        authBody.innerHTML = `<div style="display:flex;align-items:center;gap:12px"><div class="pfp-box" style="width:54px;height:54px;${pfpStyle}"></div><div><strong>${currentUser.name}</strong><br><span style="font-size:11px;color:#444">This TetOS session is locked.</span></div></div>${currentUser.pass ? `<input type="password" class="plat-input" id="lk-pass" placeholder="Enter password...">` : ""}<div style="display:flex;gap:8px;justify-content:flex-end"><button class="plat-btn" id="lk-sw">Switch User</button><button class="plat-btn" id="lk-un">Unlock</button></div><div id="lk-err" style="color:#b00;font-size:11px"></div>`;
+        authBody.querySelector("#lk-sw").onclick = () => { autoSaveUser(); showAuthScreen(false); };
+        authBody.querySelector("#lk-un").onclick = () => {
+          const pw = authBody.querySelector("#lk-pass");
+          if (currentUser.pass && pw && pw.value !== currentUser.pass) { authBody.querySelector("#lk-err").textContent = "Incorrect password."; return; }
+          loginScreen.classList.remove("active"); bar.classList.add("visible"); isLocked = false;
+        };
+        return;
+      }
+
+      authTitle.textContent = "TetOS 4.1 - Select Account";
+      let selIdx = 0;
+      authBody.innerHTML = `<div style="font-size:11px">Choose an account to log in (items autosave per user):</div><div class="acc-list" id="ac-list"></div><div id="pw-wrap" style="display:none"><input type="password" class="plat-input" id="ac-pw" placeholder="Password..."></div><div id="ac-err" style="color:#b00;font-size:11px"></div><div style="display:flex;justify-content:space-between"><button class="plat-btn" id="ac-new">+ New Account</button><button class="plat-btn" id="ac-in">Log In</button></div>`;
+      const listEl = authBody.querySelector("#ac-list"), pwWrap = authBody.querySelector("#pw-wrap");
+      const renderList = () => {
+        listEl.innerHTML = "";
+        accounts.forEach((a, i) => {
+          const row = document.createElement("div");
+          row.className = "acc-row" + (i === selIdx ? " sel" : "");
+          const st = a.pfp ? `background-image:url('${a.pfp}')` : "";
+          row.innerHTML = `<div class="pfp-box" style="${st}"></div><div>${a.name}<br><span style="font-size:10px;font-weight:normal">${(a.items||[]).length} saved desktop items</span></div>`;
+          row.onclick = () => { selIdx = i; renderList(); };
+          listEl.appendChild(row);
+        });
+        pwWrap.style.display = accounts[selIdx] && accounts[selIdx].pass ? "block" : "none";
+      };
+      renderList();
+
+      authBody.querySelector("#ac-in").onclick = () => {
+        const acc = accounts[selIdx]; if (!acc) return;
+        const pw = authBody.querySelector("#ac-pw").value;
+        if (acc.pass && pw !== acc.pass) { authBody.querySelector("#ac-err").textContent = "Wrong password."; return; }
+        loadUserSession(acc);
+      };
+
+      authBody.querySelector("#ac-new").onclick = () => {
+        authTitle.textContent = "Create New Account";
+        authBody.innerHTML = `Username:<input class="plat-input" id="nu-name" placeholder="e.g. Teto Fan">Password (optional):<input type="password" class="plat-input" id="nu-pass" placeholder="Leave blank for none"><div style="display:flex;justify-content:flex-end;gap:8px"><button class="plat-btn" id="nu-bk">Back</button><button class="plat-btn" id="nu-mk">Create &amp; Log In</button></div>`;
+        authBody.querySelector("#nu-bk").onclick = () => showAuthScreen(false);
+        authBody.querySelector("#nu-mk").onclick = () => {
+          const nm = authBody.querySelector("#nu-name").value.trim() || `User ${accounts.length + 1}`;
+          const ps = authBody.querySelector("#nu-pass").value;
+          const acc = { name: nm, pass: ps, pfp: "", items: [] };
+          accounts.push(acc); saveAccounts(); loadUserSession(acc);
+        };
+      };
+    }
+    /* ADD PFP OPTION TO EDIT MENU & LOG OUT TO SPECIAL MENU */
+    const editDrop = document.querySelectorAll(".menu-item")[1].querySelector(".dropdown");
+    editDrop.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" }));
+    const pfpItem = Object.assign(document.createElement("div"), { className: "drop-item", textContent: "Change Profile Picture..." });
+    pfpItem.dataset.cmd = "chg-pfp";
+    editDrop.appendChild(pfpItem);
+
+    const specDrop = document.querySelectorAll(".menu-item")[4].querySelector(".dropdown");
+    specDrop.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" }));
+    const lockItem = Object.assign(document.createElement("div"), { className: "drop-item", textContent: "Lock Screen" });
+    lockItem.dataset.cmd = "lock-scr";
+    const outItem = Object.assign(document.createElement("div"), { className: "drop-item", textContent: "Log Out..." });
+    outItem.dataset.cmd = "logout";
+    specDrop.append(lockItem, outItem);
+
+    pfpPicker.onchange = (e) => {
+      const f = e.target.files.item(0); if (!f || !currentUser) return;
+      const r = new FileReader();
+      r.onload = () => { currentUser.pfp = r.result; saveAccounts(); openWin("Profile Picture", `<div style="display:flex;align-items:center;gap:12px"><div class="pfp-box" style="width:52px;height:52px;background-image:url('${r.result}')"></div><div>Updated profile picture for <b>${currentUser.name}</b>!</div></div>`, 290); };
+      r.readAsDataURL(f); pfpPicker.value = "";
+    };
+
+    icoPicker.onchange = (e) => {
+      const f = e.target.files.item(0); if (!f || !icoTarget) return;
+      const r = new FileReader();
+      r.onload = () => { icoTarget.customIcon = r.result; applyCustomIcon(icoTarget); autoSaveUser(); };
+      r.readAsDataURL(f); icoPicker.value = "";
+    };
+
+    function openProperties(obj) {
+      const isDir = obj.kind === "folder";
+      const swatches = isDir ? `<div style="margin-top:8px">Folder Color:<br><div id="sw-box" style="margin-top:4px">${LABELS.map((c, i) => `<span class="swatch" data-ci="${i}" style="background:${c}"></span>`).join("")}</div></div>` : "";
+      const w = openWin(`${obj.name} Info`, `Name:<input class="plat-input" id="pr-name" value="${obj.name}"><div style="margin-top:8px">Kind: <b>${obj.ext}</b> ${isDir ? `(${obj.children.length} items)` : ""}</div>${swatches}<div style="margin-top:8px">Custom Icon (.ico / image):<br><button class="plat-btn" id="pr-ico">Choose .ico / Image...</button> <button class="plat-btn" id="pr-rst">Reset Icon</button></div><div style="text-align:right;margin-top:6px"><button class="plat-btn" id="pr-save">Apply</button></div>`, 310);
+      w.querySelectorAll("[data-ci]").forEach(s => s.onclick = () => {
+        obj.colorIdx = Number(s.dataset.ci);
+        if (obj.el) obj.el.style.setProperty("--lbl", LABELS[obj.colorIdx]);
+        autoSaveUser();
+      });
+      w.querySelector("#pr-ico").onclick = () => { icoTarget = obj; icoPicker.click(); };
+      w.querySelector("#pr-rst").onclick = () => {
+        obj.customIcon = "";
+        if (obj.el) {
+          const old = obj.el.querySelector(".custom-ico, .folder-svg, .file-svg");
+          if (old) old.outerHTML = isDir ? `<div class="folder-svg"></div>` : `<div class="file-svg">${obj.ext.toUpperCase()}</div>`;
+          obj.el.style.setProperty("--lbl", LABELS[obj.colorIdx]);
+        }
+        autoSaveUser();
+      };
+      w.querySelector("#pr-save").onclick = () => {
+        const nn = w.querySelector("#pr-name").value.trim();
+        if (nn && obj.el) { obj.name = nn; obj.el.querySelector(".desk-label").textContent = nn; w.querySelector(".plat-ttext").textContent = `${nn} Info`; }
+        autoSaveUser();
+      };
+    }
+
+    /* HOOK INTO EXISTING COMMANDS & BOOT FLOW */
+    const origRunCmd = runCmd;
+    runCmd = function(c, el) {
+      const firstSel = items.filter(f => f.el && f.el.classList.contains("selected")).at(0);
+      if (c === "info" && firstSel) { openProperties(firstSel); return; }
+      if (c === "chg-pfp") { pfpPicker.click(); return; }
+      if (c === "lock-scr") { autoSaveUser(); showAuthScreen(true); return; }
+      if (c === "logout") { autoSaveUser(); showAuthScreen(false); return; }
+      if (c === "restart") { autoSaveUser(); boot(); return; }
+      if (c === "shutdown") {
+        autoSaveUser();
+        const p = document.getElementById("power-overlay");
+        p.innerHTML = `Safe to turn off TetOS.<button class="plat-btn" id="rb">Back to Login / Restart</button>`;
+        p.classList.add("active");
+        p.querySelector("#rb").onclick = () => { p.classList.remove("active"); boot(); };
+        return;
+      }
+      origRunCmd(c, el);
+      autoSaveUser();
+    };
+
+    const origBoot = boot;
+    boot = function() {
+      loginScreen.classList.remove("active");
+      origBoot();
+      setTimeout(() => { bar.classList.remove("visible"); showAuthScreen(false); }, 3620);
+    };
+    boot();
+    /* PART 8D: ACCOUNT SETTINGS & DELETE ACCOUNT */
+    const accSetItem = Object.assign(document.createElement("div"), { className: "drop-item", textContent: "Account Settings..." });
+    accSetItem.dataset.cmd = "acc-set";
+    editDrop.appendChild(accSetItem);
+
+    function openAccountSettings() {
+      if (!currentUser) return;
+      const pfpSt = currentUser.pfp ? `background-image:url('${currentUser.pfp}')` : "";
+      const w = openWin("Account Settings", `<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><div class="pfp-box" style="width:44px;height:44px;${pfpSt}"></div><div><strong>${currentUser.name}</strong><br><button class="plat-btn" style="margin-top:4px;padding:2px 8px" id="as-pfp">Change Picture...</button></div></div>Username:<input class="plat-input" id="as-name" value="${currentUser.name}">New Password (blank = no password):<input type="password" class="plat-input" id="as-pass" value="${currentUser.pass || ""}"><div id="as-msg" style="color:#008000;font-size:11px;margin-top:4px"></div><div style="display:flex;justify-content:space-between;margin-top:6px"><button class="plat-btn" id="as-del" style="color:#a00">Delete Account</button><button class="plat-btn" id="as-save">Save Changes</button></div>`, 320);
+
+      w.querySelector("#as-pfp").onclick = () => pfpPicker.click();
+      w.querySelector("#as-save").onclick = () => {
+        const nn = w.querySelector("#as-name").value.trim();
+        if (nn) currentUser.name = nn;
+        currentUser.pass = w.querySelector("#as-pass").value;
+        saveAccounts();
+        const lo = document.querySelector('[data-cmd="logout"]');
+        if (lo) lo.textContent = `Log Out ${currentUser.name}...`;
+        w.querySelector("#as-msg").textContent = "Account updated!";
+      };
+      w.querySelector("#as-del").onclick = () => {
+        if (accounts.length <= 1) { w.querySelector("#as-msg").style.color = "#b00"; w.querySelector("#as-msg").textContent = "Cannot delete the last account."; return; }
+        accounts = accounts.filter(a => a !== currentUser);
+        currentUser = null;
+        saveAccounts();
+        w.remove();
+        showAuthScreen(false);
+      };
+    }
+
+    const prevRunCmd = runCmd;
+    runCmd = function(c, el) {
+      if (c === "acc-set") { openAccountSettings(); return; }
+      prevRunCmd(c, el);
+    };
+
+    const prevShowAuth = showAuthScreen;
+    showAuthScreen = function(lockMode = false) {
+      prevShowAuth(lockMode);
+      if (!lockMode && !document.getElementById("ac-del")) {
+        const inBtn = document.getElementById("ac-in");
+        if (inBtn) {
+          const delBtn = Object.assign(document.createElement("button"), { id: "ac-del", className: "plat-btn", textContent: "Delete" });
+          inBtn.parentNode.insertBefore(delBtn, inBtn);
+          delBtn.onclick = () => {
+            if (accounts.length <= 1) { document.getElementById("ac-err").textContent = "Cannot delete the last account."; return; }
+            const selRow = document.querySelector(".acc-row.sel");
+            const idx = selRow ? [...selRow.parentNode.children].indexOf(selRow) : 0;
+            const acc = accounts[idx];
+            const pw = document.getElementById("ac-pw").value;
+            if (acc.pass && pw !== acc.pass) { document.getElementById("ac-err").textContent = "Enter password to delete."; return; }
+            if (currentUser === acc) currentUser = null;
+            accounts.splice(idx, 1);
+            saveAccounts();
+            showAuthScreen(false);
+          };
+        }
+      }
+    };
+  </script>
+  <style>
+    .tc-wrap { display: flex; flex-direction: column; height: 100%; background: #ffffee; color: #800000; font-family: "MS PGothic", "Geneva", Arial, sans-serif; font-size: 12px; }
+    .tc-head { background: #f0e0d6; border-bottom: 1px solid #d9bfb7; padding: 6px 10px; display: flex; justify-content: space-between; align-items: center; }
+    .tc-feed { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .tc-post { background: #f0e0d6; border: 1px solid #d9bfb7; padding: 6px 10px; max-width: 92%; user-select: text; }
+    .tc-meta { font-size: 11px; color: #117743; font-weight: bold; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .tc-name { color: #117743; }
+    .tc-no { color: #800000; font-weight: normal; }
+    .tc-blk { color: #0000ee; text-decoration: underline; cursor: pointer; font-weight: normal; font-size: 10px; }
+    .tc-msg { color: #000; line-height: 1.4; word-break: break-word; }
+    .tc-green { color: #789922; }
+    .tc-badge { display: inline-block; background: #d9bfb7; color: #800000; font-size: 10px; padding: 1px 5px; margin-left: 6px; font-weight: bold; }
+    .tc-img { max-width: 220px; max-height: 180px; border: 1px solid #800000; margin-top: 5px; display: block; }
+    .tc-bar { background: #ea8; border-top: 1px solid #800000; padding: 6px; display: flex; gap: 5px; align-items: center; }
+    .tc-in { flex: 1; padding: 4px 6px; border: 1px solid #800000; background: #fff; font-family: inherit; user-select: text; }
+  </style>
+  <input type="file" id="tc-img-pick" accept=".png,.jpg,.jpeg,.gif,.webp" style="display:none" />
+  <script>
+    const tcImgPick = document.getElementById("tc-img-pick");
+    const TC_KEY = "tetochan_posts_v1";
+    let tcPosts = JSON.parse(localStorage.getItem(TC_KEY) || "[]");
+    let gistCfg = JSON.parse(localStorage.getItem("tetochan_gist_cfg") || '{"id":"","tok":""}');
+    let tcBlocked = {}, tcLastShownAt = {}, tcLastImgAt = 0, tcPendingImg = "";
+
+    const fileDrop = document.querySelectorAll(".menu-item")[0].querySelector(".dropdown");
+    const tcMenuIt = Object.assign(document.createElement("div"), { className: "drop-item", textContent: "Open TetoChan..." });
+    tcMenuIt.dataset.cmd = "open-tc";
+    fileDrop.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" }));
+    fileDrop.appendChild(tcMenuIt);
+
+    function collapseLetterSpam(str) {
+      let totalCollapsed = 0;
+      const cleaned = str.replace(/(.)\1{4,}/g, (match, ch) => {
+        totalCollapsed += match.length;
+        return ch;
+      });
+      return { cleaned, totalCollapsed };
+    }
+
+    async function syncTetoChan(newPost = null) {
+      if (gistCfg.id && gistCfg.tok) {
+        const api = "https:" + "//api." + "https://github.com" + gistCfg.id;
+        const hdrs = { Authorization: "Bearer " + gistCfg.tok, Accept: "application/vnd.github+json" };
+        try {
+          const res = await fetch(api, { headers: hdrs, cache: "no-store" });
+          const data = await res.json();
+          const raw = data.files && data.files["tetochan.json"] ? data.files["tetochan.json"].content : "[]";
+          tcPosts = JSON.parse(raw || "[]");
+          if (newPost) {
+            tcPosts.push(newPost);
+            if (tcPosts.length > 50) tcPosts = tcPosts.slice(-50);
+            await fetch(api, {
+              method: "PATCH",
+              headers: hdrs,
+              body: JSON.stringify({ files: { "tetochan.json": { content: JSON.stringify(tcPosts) } } })
+            });
+          }
+        } catch {}
+      } else {
+        if (newPost) {
+          tcPosts.push(newPost);
+          if (tcPosts.length > 60) tcPosts = tcPosts.slice(-60);
+          try { localStorage.setItem(TC_KEY, JSON.stringify(tcPosts)); } catch {}
+        } else {
+          tcPosts = JSON.parse(localStorage.getItem(TC_KEY) || "[]");
+        }
+      }
+    }
+    function openTetoChan() {
+      const modeLbl = gistCfg.id ? "Gist: Connected" : "Connect Gist";
+      const w = openWin("TetoChan - /teto/ - Kasane Territory Board", `<div class="tc-wrap"><div class="tc-head"><div><strong>/teto/ - TetoChan Board</strong></div><div style="display:flex;gap:4px"><button class="plat-btn" style="margin:0;padding:1px 7px" id="tc-gist">${modeLbl}</button><button class="plat-btn" style="margin:0;padding:1px 7px" id="tc-clr">Clear</button></div></div><div class="tc-feed" id="tc-feed"></div><div id="tc-prev" style="display:none;background:#f0e0d6;padding:4px 8px;font-size:11px;border-top:1px solid #d9bfb7"></div><div class="tc-bar"><button class="plat-btn" style="margin:0;padding:3px 7px" id="tc-pic" title="Attach Image/GIF (1s cooldown)">Img/GIF</button><input class="tc-in" id="tc-msg" placeholder="Type message or Ctrl+V paste image..."><button class="plat-btn" style="margin:0;padding:3px 10px" id="tc-send">Post</button></div></div>`, 440, true);
+      const feed = w.querySelector("#tc-feed"), msgIn = w.querySelector("#tc-msg"), prev = w.querySelector("#tc-prev"), gistBtn = w.querySelector("#tc-gist");
+      const statusEl = document.createElement("div");
+      statusEl.style.cssText = "font-size:10px;color:#b00;padding:2px 8px;background:#ffffee";
+      w.querySelector(".tc-wrap").insertBefore(statusEl, w.querySelector(".tc-bar"));
+
+      gistBtn.onclick = () => {
+        const gw = openWin("TetoChan Gist Sync", `Gist ID:<input class="plat-input" id="g-id" value="${gistCfg.id}" placeholder="Paste Gist ID...">Token (gist scope):<input type="password" class="plat-input" id="g-tk" value="${gistCfg.tok}" placeholder="ghp_..."><div style="display:flex;justify-content:space-between"><button class="plat-btn" id="g-off">Local Only</button><button class="plat-btn" id="g-on">Save &amp; Connect</button></div>`, 310);
+        gw.querySelector("#g-off").onclick = () => { gistCfg = { id: "", tok: "" }; localStorage.removeItem("tetochan_gist_cfg"); gistBtn.textContent = "Connect Gist"; gw.remove(); };
+        gw.querySelector("#g-on").onclick = () => {
+          gistCfg = { id: gw.querySelector("#g-id").value.trim(), tok: gw.querySelector("#g-tk").value.trim() };
+          localStorage.setItem("tetochan_gist_cfg", JSON.stringify(gistCfg));
+          gistBtn.textContent = gistCfg.id ? "Gist: Connected" : "Connect Gist";
+          gw.remove();
+          syncTetoChan().then(renderFeed);
+        };
+      };
+
+      function setImgDraft(dataUrl) {
+        const now = Date.now();
+        if (now - tcLastImgAt < 1000) { statusEl.textContent = "Image/GIF cooldown: wait 1 second between images!"; return; }
+        tcLastImgAt = now; tcPendingImg = dataUrl;
+        prev.style.display = "flex"; prev.style.justifyContent = "space-between";
+        prev.innerHTML = `<span>Attached Image/GIF ready</span><u style="cursor:pointer" id="tc-rm-img">Remove</u>`;
+        prev.querySelector("#tc-rm-img").onclick = () => { tcPendingImg = ""; prev.style.display = "none"; };
+        statusEl.textContent = "";
+      }
+
+      function renderFeed() {
+        const wasBottom = feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 20;
+        feed.innerHTML = "";
+        const merged = [];
+        tcPosts.forEach((p) => {
+          const mode = tcBlocked[p.user] || "ok";
+          if (mode === "mute") return;
+          if (mode === "2s") {
+            const prevT = tcLastShownAt[p.user] || 0;
+            if (p.ts - prevT < 2000) return;
+            tcLastShownAt[p.user] = p.ts;
+          }
+          const last = merged.at(-1);
+          if (last && last.user === p.user && last.text === p.text && !p.img && !last.img) {
+            last.repeatCount = (last.repeatCount || 1) + 1;
+          } else {
+            merged.push({ ...p, repeatCount: 1 });
+          }
+        });
+
+        merged.forEach((p, i) => {
+          const card = document.createElement("div");
+          card.className = "tc-post";
+          const pfpSt = p.pfp ? `background-image:url('${p.pfp}')` : "";
+          const formatted = p.text.split("\n").map(line => line.startsWith(">") ? `<span class="tc-green">${line}</span>` : line).join("<br>");
+          const spamBadge = p.letterSpam ? `<span class="tc-badge">letter spam x${p.letterSpam}</span>` : "";
+          const repeatBadge = p.repeatCount > 1 ? `<span class="tc-badge">said x${p.repeatCount} lately</span>` : "";
+          const blkLabel = tcBlocked[p.user] === "2s" ? "[2s Slowed - Click to Unblock]" : "[Block / 2s Throttle]";
+          card.innerHTML = `<div class="tc-meta"><div class="pfp-box" style="width:20px;height:20px;${pfpSt}"></div><span class="tc-name">${p.user}</span><span class="tc-no">${p.time} No.${i + 1}</span><span class="tc-blk" data-u="${p.user}">${blkLabel}</span></div><div class="tc-msg">${formatted}${spamBadge}${repeatBadge}</div>${p.img ? `<img class="tc-img" src="${p.img}">` : ""}`;
+          card.querySelector(".tc-blk").onclick = () => { tcBlocked[p.user] = tcBlocked[p.user] === "2s" ? "ok" : "2s"; tcLastShownAt = {}; renderFeed(); };
+          feed.appendChild(card);
+        });
+        if (wasBottom) feed.scrollTop = feed.scrollHeight;
+      }
+
+      async function sendPost() {
+        const raw = msgIn.value.trim();
+        if (!raw && !tcPendingImg) return;
+        const { cleaned, totalCollapsed } = collapseLetterSpam(raw);
+        const user = currentUser ? currentUser.name : "Anonymous";
+        const pfp = currentUser ? currentUser.pfp : "";
+        const d = new Date();
+        const post = { user, pfp, text: cleaned, img: tcPendingImg, letterSpam: totalCollapsed, ts: Date.now(), time: `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}` };
+        msgIn.value = ""; tcPendingImg = ""; prev.style.display = "none"; statusEl.textContent = "";
+        await syncTetoChan(post);
+        renderFeed();
+      }
+
+      msgIn.addEventListener("paste", (e) => {
+        const file = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith("image/"));
+        if (!file) return;
+        e.preventDefault();
+        const r = new FileReader(); r.onload = () => setImgDraft(r.result); r.readAsDataURL(file);
+      });
+
+      w.querySelector("#tc-pic").onclick = () => {
+        tcImgPick.onchange = (e) => { const f = e.target.files.item(0); if (!f) return; const r = new FileReader(); r.onload = () => setImgDraft(r.result); r.readAsDataURL(f); tcImgPick.value = ""; };
+        tcImgPick.click();
+      };
+
+      w.querySelector("#tc-send").onclick = sendPost;
+      msgIn.onkeydown = (e) => { if (e.key === "Enter") sendPost(); };
+      w.querySelector("#tc-clr").onclick = () => { tcPosts = []; localStorage.removeItem(TC_KEY); renderFeed(); };
+
+      window.addEventListener("storage", (e) => { if (e.key === TC_KEY) { syncTetoChan().then(renderFeed); } });
+      const poll = setInterval(async () => { if (!document.body.contains(w)) { clearInterval(poll); return; } await syncTetoChan(); renderFeed(); }, 2500);
+      syncTetoChan().then(renderFeed);
+    }
+
+    const tcPrevRun = runCmd;
+    runCmd = function(c, el) {
+      if (c === "open-tc") { openTetoChan(); return; }
+      tcPrevRun(c, el);
+    };
+  </script>
+</body>
+</html>
+
+
+
+
