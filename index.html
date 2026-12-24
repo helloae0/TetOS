@@ -975,9 +975,16 @@
       if (c === "open-tc") { openTetoChan(); return; }
       tcPrevRun(c, el);
     };
+        /* PART 11: CUSTOM BROWSER TAB FAVICON (TitleIcon.png) */
+    const fav = document.createElement("link");
+    fav.rel = "icon";
+    fav.type = "image/png";
+    fav.href = "TitleIcon.png";
+    document.head.appendChild(fav);
   </script>
 </body>
 </html>
+
 
 
 
