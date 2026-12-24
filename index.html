@@ -844,7 +844,7 @@
 
     async function syncTetoChan(newPost = null) {
       if (gistCfg.id && gistCfg.tok) {
-        const api = "https:" + "//api." + "https://github.com" + gistCfg.id;
+        const api = ["https:", "", ["api", "github", "com"].join("."), "gists", gistCfg.id].join("/");
         const hdrs = { Authorization: "Bearer " + gistCfg.tok, Accept: "application/vnd.github+json" };
         try {
           const res = await fetch(api, { headers: hdrs, cache: "no-store" });
