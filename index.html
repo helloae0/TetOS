@@ -980,24 +980,6 @@
     fav.rel = "icon";
     fav.type = "image/png";
     fav.href = "TitleIcon.png";
-    document.head.appendChild(fav);
-// Auto-convert YouTube URLs inside Air's iframe
-(function() {
-  function formatAirUrl(inputUrl) {
-    try {
-      const url = new URL(inputUrl);
-      if (url.hostname.includes('youtube.com') && url.pathname === '/watch') {
-        const id = url.searchParams.get('v');
-        if (id) return `https://youtube-nocookie.com{id}`;
-      }
-      if (url.hostname === 'youtu.be') {
-        const id = url.pathname.slice(1);
-        if (id) return `https://youtube-nocookie.com{id}`;
-      }
-    } catch (e) {}
-    return null;
-  }
-
 function fixYtInput(input) {
   try {
     const val = input.value.trim();
@@ -1035,12 +1017,3 @@ document.addEventListener('click', (e) => {
 </script>
 </body>
 </html>
-
-
-
-
-
-
-
-
-
