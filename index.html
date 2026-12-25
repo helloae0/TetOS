@@ -1019,9 +1019,7 @@ document.addEventListener('click', (e) => {
 
   function applyIframeZoom() {
     document.querySelectorAll('iframe').forEach(frame => {
-      if (frame.parentElement) {
-        frame.parentElement.style.overflow = 'hidden';
-      }
+      if (frame.parentElement) frame.parentElement.style.overflow = 'hidden';
       if (zoomLevel === 1.0) {
         frame.style.removeProperty('transform');
         frame.style.removeProperty('transform-origin');
@@ -1038,7 +1036,7 @@ document.addEventListener('click', (e) => {
     if (label) label.textContent = Math.round(zoomLevel * 100) + '%';
   }
 
-  function injectZoomControls() {
+  function addZoomUI() {
     if (document.getElementById('air-zoom-box')) return;
     const allEls = Array.from(document.querySelectorAll('button, input[type="button"], input[type="submit"], div, span'));
     const goBtn = allEls.find(el => el.children.length === 0 && (el.textContent?.trim() === 'Go' || el.value?.trim() === 'Go'));
@@ -1053,7 +1051,6 @@ document.addEventListener('click', (e) => {
     const outBtn = document.createElement('button');
     outBtn.type = 'button';
     outBtn.textContent = '-';
-    outBtn.title = 'Zoom Out';
     outBtn.style.cssText = btnStyle;
     outBtn.onclick = (e) => {
       e.stopPropagation();
@@ -1065,7 +1062,6 @@ document.addEventListener('click', (e) => {
     resetBtn.type = 'button';
     resetBtn.id = 'air-zoom-label';
     resetBtn.textContent = '100%';
-    resetBtn.title = 'Reset Zoom';
     resetBtn.style.cssText = btnStyle;
     resetBtn.onclick = (e) => {
       e.stopPropagation();
@@ -1076,7 +1072,6 @@ document.addEventListener('click', (e) => {
     const inBtn = document.createElement('button');
     inBtn.type = 'button';
     inBtn.textContent = '+';
-    inBtn.title = 'Zoom In';
     inBtn.style.cssText = btnStyle;
     inBtn.onclick = (e) => {
       e.stopPropagation();
@@ -1088,11 +1083,10 @@ document.addEventListener('click', (e) => {
     goBtn.insertAdjacentElement('afterend', box);
   }
 
-  setInterval(() => {
-    injectZoomControls();
-    if (zoomLevel !== 1.0) applyIframeZoom();
-  }, 400);
+  window.addEventListener('load', addZoomUI);
+  document.addEventListener('click', () => setTimeout(addZoomUI, 50), true);
 })();
 </script>
 </body>
 </html>
+
