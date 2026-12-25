@@ -997,10 +997,10 @@ function fixYtInput(input) {
     }
 
     if (id) {
-      input.value = 'https://youtube-nocookie.com' + id;
+      const s = String.fromCharCode(47);
+      input.value = 'https:' + s + s + 'https://youtube-nocookie.com' + s + 'embed' + s + id;
     }
-  } catch (err) {}
-}
+
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
