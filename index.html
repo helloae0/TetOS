@@ -1086,7 +1086,298 @@ document.addEventListener('click', (e) => {
   window.addEventListener('load', addZoomUI);
   document.addEventListener('click', () => setTimeout(addZoomUI, 50), true);
 })();
+<!-- === TETOS: SPECIAL -> PLUGINS (TETO SHIMEJI @ 0.5s TICK) === -->
+<script>
+(() => {
+  const SPRITE_PATH = "./shimeji_teto/";
+  const ICON_SRC = "TetoIconShimeji.jpg";
+  const FRAME_MS = 500; // Exact 0.5s sprite interval
+
+  const TETO_FRAMES = {
+    idle:  ["shime1.png", "shime1-2.png", "shime1-3.png", "shime1-4.png", "shime4-1.png", "shime4-2.png", "shime4-3.png", "shime4-4.png", "shime4-5.png", "shime4-6.png", "shime4-7.png"],
+    walk:  ["shime2-1.png", "shime2-2.png", "shime2-3.png"],
+    fall:  ["shime3-1.png", "shime3-2.png"],
+    sit:   ["Shime5-1.png", "Shime5-2.png", "Shime5-3.png", "Shime5-4.png", "Shime9-1.png", "Shime9-2.png", "Shime9-3.png", "Shime9-4.png"],
+    climb: ["shime6-1.png", "shime6-2.png", "shime6-3.png"],
+    drag:  ["shime7-1.png", "shime7-2.png", "shime7-3.png"],
+    peek:  ["Shime10-1.png", "Shime10-2.png", "Shime10-3.png"],
+    poke:  ["shime13-1.png", "shime12-1.png", "shime12-2.png", "shime12-3.png", "shime12-4.png"]
+  };
+
+  const customSprites = {};
+  const getSpriteSrc = (fn) => customSprites[fn] || (SPRITE_PATH + fn);
+
+  function getExtPrefs() {
+    if (!currentUser) return { shimeji: false, maxCount: 2, scale: 96 };
+    if (!currentUser.extPrefs) currentUser.extPrefs = { shimeji: true, maxCount: 2, scale: 96 };
+    return currentUser.extPrefs;
+  }
+
+  // Add "Plugins..." inside the existing "Special" menu (specDrop)
+  specDrop.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" }));
+  const plugItem = Object.assign(document.createElement("div"), {
+    className: "drop-item",
+    textContent: "Plugins..."
+  });
+  plugItem.dataset.cmd = "open-plugins";
+  specDrop.appendChild(plugItem);
+
+  const activePets = [];
+
+  class TetoShimeji {
+    constructor(x, y) {
+      const sz = getExtPrefs().scale;
+      this.x = x ?? Math.max(20, Math.random() * Math.max(60, desktop.clientWidth - sz - 20));
+      this.y = y ?? 8;
+      this.vy = 0;
+      this.dir = Math.random() < 0.5 ? 1 : -1;
+      this.state = "fall";
+      this.frameIdx = 0;
+      this.dragging = false;
+      this.stateTimer = 0;
+
+      this.el = document.createElement("img");
+      this.el.src = getSpriteSrc("shime3-1.png");
+      this.el.draggable = false;
+      Object.assign(this.el.style, {
+        position: "absolute",
+        left: `${this.x}px`,
+        top: `${this.y}px`,
+        width: `${sz}px`,
+        height: "auto",
+        zIndex: "4800",
+        cursor: "grab",
+        userSelect: "none"
+      });
+
+      this.onMove = (e) => {
+        if (!this.dragging) return;
+        this.moved = true;
+        const dRect = desktop.getBoundingClientRect();
+        const w = this.el.offsetWidth || getExtPrefs().scale;
+        const h = this.el.offsetHeight || w;
+        this.x = Math.max(0, Math.min(desktop.clientWidth - w, (e.clientX - dRect.left) - this.offX));
+        this.y = Math.max(0, Math.min(desktop.clientHeight - h, (e.clientY - dRect.top) - this.offY));
+        this.el.style.left = `${this.x}px`;
+        this.el.style.top = `${this.y}px`;
+      };
+
+      this.onUp = () => {
+        if (!this.dragging) return;
+        this.dragging = false;
+        this.el.style.cursor = "grab";
+        if (!this.moved) {
+          this.state = "poke";
+          this.frameIdx = 0;
+          this.stateTimer = 4; // 4 * 0.5s = 2.0s poke reaction
+        } else {
+          this.state = "fall";
+          this.vy = 0;
+          this.frameIdx = 0;
+        }
+      };
+
+      this.el.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        this.dragging = true;
+        this.moved = false;
+        this.state = "drag";
+        this.frameIdx = 0;
+        this.el.style.cursor = "grabbing";
+        const dRect = desktop.getBoundingClientRect();
+        this.offX = (e.clientX - dRect.left) - this.x;
+        this.offY = (e.clientY - dRect.top) - this.y;
+      });
+
+      window.addEventListener("mousemove", this.onMove);
+      window.addEventListener("mouseup", this.onUp);
+      desktop.appendChild(this.el);
+      activePets.push(this);
+    }
+
+    getSurfaceY() {
+      const petW = this.el.offsetWidth || getExtPrefs().scale;
+      const petH = this.el.offsetHeight || petW;
+      let bestY = desktop.clientHeight - petH;
+      const centerX = this.x + petW * 0.5;
+      const feetY = this.y + petH;
+
+      desktop.querySelectorAll(".plat-win").forEach((w) => {
+        if (w.classList.contains("maximized")) return;
+        const winTop = w.offsetTop;
+        const winLeft = w.offsetLeft;
+        const winWidth = w.offsetWidth;
+        if (winTop < 28) return;
+        if (centerX >= winLeft + 8 && centerX <= winLeft + winWidth - 8) {
+          const perchY = winTop - petH + 12;
+          if (perchY >= 0 && feetY <= winTop + 18 && perchY < bestY) {
+            bestY = perchY;
+          }
+        }
+      });
+
+      return Math.max(0, bestY);
+    }
+
+    tickSprite() {
+      const frames = TETO_FRAMES[this.state] || TETO_FRAMES.idle;
+      this.el.src = getSpriteSrc(frames[this.frameIdx % frames.length]);
+      this.frameIdx++;
+      this.el.style.transform = (this.dir === 1 && this.state === "walk") ? "scaleX(-1)" : "scaleX(1)";
+
+      if (this.dragging) return;
+      if (this.stateTimer > 0) {
+        this.stateTimer--;
+        if (this.stateTimer === 0 && this.state !== "fall") this.pickNextBehavior();
+        return;
+      }
+      if (this.state !== "fall" && Math.random() < 0.25) this.pickNextBehavior();
+    }
+
+    pickNextBehavior() {
+      const r = Math.random();
+      if (r < 0.45) {
+        this.state = "walk";
+        this.dir = Math.random() < 0.5 ? -1 : 1;
+        this.stateTimer = 4 + Math.floor(Math.random() * 6);
+      } else if (r < 0.75) {
+        this.state = "sit";
+        this.stateTimer = 4 + Math.floor(Math.random() * 6);
+      } else {
+        this.state = "idle";
+        this.stateTimer = 3 + Math.floor(Math.random() * 5);
+      }
+      this.frameIdx = 0;
+    }
+
+    tickPhysics() {
+      if (this.dragging || isLocked || !currentUser) return;
+      const floorY = this.getSurfaceY();
+      const petW = this.el.offsetWidth || getExtPrefs().scale;
+      const maxX = Math.max(0, desktop.clientWidth - petW);
+
+      if (this.y < floorY - 2) {
+        this.state = "fall";
+        this.vy = Math.min(this.vy + 0.65, 11);
+        this.y = Math.min(floorY, this.y + this.vy);
+        if (this.y >= floorY) {
+          this.vy = 0;
+          this.pickNextBehavior();
+        }
+      } else {
+        this.y = floorY;
+        if (this.state === "walk") {
+          this.x += this.dir * 1.4;
+          if (this.x <= 0) { this.x = 0; this.dir = 1; }
+          if (this.x >= maxX) { this.x = maxX; this.dir = -1; }
+        }
+      }
+      this.el.style.left = `${this.x}px`;
+      this.el.style.top = `${this.y}px`;
+    }
+
+    destroy() {
+      window.removeEventListener("mousemove", this.onMove);
+      window.removeEventListener("mouseup", this.onUp);
+      this.el.remove();
+    }
+  }
+
+  function syncShimejis() {
+    const prefs = getExtPrefs();
+    const target = (currentUser && prefs.shimeji) ? prefs.maxCount : 0;
+    while (activePets.length > target) activePets.pop().destroy();
+    while (activePets.length < target) new TetoShimeji();
+    activePets.forEach((p) => { p.el.style.width = `${prefs.scale}px`; });
+  }
+
+  function openPluginsWindow() {
+    const prefs = getExtPrefs();
+    const w = openWin("Plugins", `
+      <div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #777;padding:8px">
+        <img src="${ICON_SRC}" style="width:42px;height:42px;object-fit:cover;border:1px solid #222;flex-shrink:0">
+        <div style="flex:1">
+          <div style="font-weight:bold">Teto Shimeji</div>
+          <div style="font-size:11px;color:#444">Desktop mascot (0.5s sprite cycle)</div>
+        </div>
+        <label style="font-weight:bold;display:flex;align-items:center;gap:4px">
+          <input type="checkbox" id="ext-sh-on" ${prefs.shimeji ? "checked" : ""}> On
+        </label>
+      </div>
+      <div style="background:#fff;border:1px solid #777;border-top:none;padding:8px;display:flex;flex-direction:column;gap:6px">
+        <label>Active Tetos: <b id="ext-sh-cval">${prefs.maxCount}</b>
+          <input type="range" id="ext-sh-cnt" min="1" max="8" value="${prefs.maxCount}" style="width:100%">
+        </label>
+        <label>Size (px): <b id="ext-sh-sval">${prefs.scale}</b>
+          <input type="range" id="ext-sh-sz" min="64" max="180" value="${prefs.scale}" style="width:100%">
+        </label>
+        <label style="font-size:11px">Load Custom Shimeji Folder:
+          <input type="file" id="ext-sh-dir" webkitdirectory multiple accept="image/png,image/gif" style="font-size:11px;margin-top:3px">
+        </label>
+      </div>
+    `, 310);
+
+    const onCb = w.querySelector("#ext-sh-on");
+    const cntSl = w.querySelector("#ext-sh-cnt");
+    const szSl = w.querySelector("#ext-sh-sz");
+    const dirIn = w.querySelector("#ext-sh-dir");
+
+    const apply = () => {
+      const p = getExtPrefs();
+      p.shimeji = onCb.checked;
+      p.maxCount = Number(cntSl.value);
+      p.scale = Number(szSl.value);
+      w.querySelector("#ext-sh-cval").textContent = p.maxCount;
+      w.querySelector("#ext-sh-sval").textContent = p.scale;
+      saveAccounts();
+      syncShimejis();
+    };
+
+    onCb.onchange = apply;
+    cntSl.oninput = apply;
+    szSl.oninput = apply;
+    dirIn.onchange = (e) => {
+      Array.from(e.target.files).forEach((f) => {
+        const baseName = f.name.split("/").pop();
+        customSprites[baseName] = URL.createObjectURL(f);
+      });
+      syncShimejis();
+    };
+  }
+
+  const extPrevRun = runCmd;
+  runCmd = function(c, el) {
+    if (c === "open-plugins") { openPluginsWindow(); return; }
+    extPrevRun(c, el);
+  };
+
+  const extPrevLoadUser = loadUserSession;
+  loadUserSession = function(acc) {
+    extPrevLoadUser(acc);
+    syncShimejis();
+  };
+
+  const extPrevShowAuth = showAuthScreen;
+  showAuthScreen = function(lockMode = false) {
+    extPrevShowAuth(lockMode);
+    if (!lockMode) {
+      while (activePets.length) activePets.pop().destroy();
+    }
+  };
+
+  setInterval(() => {
+    if (!isLocked && currentUser) activePets.forEach((p) => p.tickSprite());
+  }, FRAME_MS);
+
+  const petLoop = () => {
+    activePets.forEach((p) => p.tickPhysics());
+    requestAnimationFrame(petLoop);
+  };
+  requestAnimationFrame(petLoop);
+})();
 </script>
 </body>
 </html>
+
 
