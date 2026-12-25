@@ -1010,6 +1010,44 @@
   observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['src'] });
 })();
 <script>
+function fixYtInput(input) {
+  try {
+    const val = input.value.trim();
+    const url = new URL(val.startsWith('http') ? val : 'https://' + val);
+    let id = '';
+
+    if (url.hostname.includes('youtube.com')) {
+      if (url.pathname === '/watch') {
+        id = url.searchParams.get('v');
+      } else if (url.pathname.startsWith('/shorts/')) {
+        id = url.pathname.split('/')[2];
+      }
+    } else if (url.hostname === 'youtu.be') {
+      id = url.pathname.slice(1);
+    }
+
+    if (id) {
+      input.value = 'https://youtube-nocookie.com' + id;
+    }
+  } catch (err) {}
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+    fixYtInput(e.target);
+  }
+}, true);
+
+document.addEventListener('click', (e) => {
+  if (e.target.textContent && e.target.textContent.trim() === 'Go') {
+    const input = e.target.closest('div')?.querySelector('input');
+    if (input) fixYtInput(input);
+  }
+}, true);
+</script>
+</body>
+</html>
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
     fixYtInput(e.target);
