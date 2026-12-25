@@ -1375,22 +1375,9 @@ document.addEventListener('click', (e) => {
       syncShimejis();
     };
 
-    rstBtn.onclick = () => {
+      rstBtn.onclick = () => {
       Object.keys(customSprites).forEach((k) => delete customSprites[k]);
       dirIn.value = "";
-      syncShimejis();
-    };
-  }
-
-
-    onCb.onchange = apply;
-    cntSl.oninput = apply;
-    szSl.oninput = apply;
-    dirIn.onchange = (e) => {
-      Array.from(e.target.files).forEach((f) => {
-        const baseName = f.name.split("/").pop();
-        customSprites[baseName] = URL.createObjectURL(f);
-      });
       syncShimejis();
     };
   }
@@ -1401,7 +1388,7 @@ document.addEventListener('click', (e) => {
     extPrevRun(c, el);
   };
 
-  const extPrevLoadUser = loadUserSession;
+    const extPrevLoadUser = loadUserSession;
   loadUserSession = function(acc) {
     extPrevLoadUser(acc);
     syncShimejis();
