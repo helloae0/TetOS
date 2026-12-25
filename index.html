@@ -1095,16 +1095,15 @@ document.addEventListener('click', (e) => {
   const ICON_SRC = "TetoIconShimeji.jpg";
   const FRAME_MS = 500; // Exact 0.5s sprite interval
 
-   const TETO_FRAMES = {
+     const TETO_FRAMES = {
     idle:  ["shime1.png", "shime1-2.png", "shime1-3.png", "shime1-4.png", "shime7-1.png", "shime7-2.png", "shime7-3.png"],
     walk:  ["shime2-1.png", "shime2-2.png", "shime2-3.png"],
     fall:  ["shime3-1.png", "shime3-2.png"],
     drag:  ["shime4-1.png", "shime4-2.png", "shime4-3.png", "shime4-4.png", "shime4-5.png", "shime4-6.png", "shime4-7.png"],
     sit:   ["Shime5-1.png", "Shime5-2.png", "Shime5-3.png", "Shime5-4.png", "Shime9-1.png", "Shime9-2.png", "Shime9-3.png", "Shime9-4.png"],
-    climb: ["shime6-1.png", "shime6-2.png", "shime6-3.png"],
-    peek:  ["Shime10-1.png", "Shime10-2.png", "Shime10-3.png"],
     poke:  ["shime13-1.png"]
   };
+
 
 
   const customSprites = {};
@@ -1411,6 +1410,480 @@ document.addEventListener('click', (e) => {
     requestAnimationFrame(petLoop);
   };
   requestAnimationFrame(petLoop);
+})();
+  // === PLUGIN 2: MODEL IMPORT (.VRM + .PMX/.PMD) ===
+  const DB_NAME = "TetOS_Models_DB";
+  const STORE_NAME = "models";
+
+  function openModelDB() {
+    return new Promise((res, rej) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(STORE_NAME);
+      req.onsuccess = () => res(req.result);
+      req.onerror = () => rej(req.error);
+    });
+  }
+  async function saveUserModel(user, payload) {
+    const db = await openModelDB();
+    return new Promise((res, rej) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      tx.objectStore(STORE_NAME).put(payload, user);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+  }
+  async function loadUserModel(user) {
+    const db = await openModelDB();
+    return new Promise((res) => {
+      const tx = db.transaction(STORE_NAME, "readonly");
+      const req = tx.objectStore(STORE_NAME).get(user);
+      req.onsuccess = () => res(req.result || null);
+      req.onerror = () => res(null);
+    });
+  }
+
+  function getModelPrefs() {
+    if (!currentUser) return { enabled: false };
+    if (!currentUser.modelPrefs) {
+      currentUser.modelPrefs = {
+        enabled: false,
+        robotScale: 2.0,
+        fps: 30,
+        lookAtCursor: true,
+        posX: null,
+        posY: null,
+        triggers: { idle: "none", poke: "happy", drag: "surprised", login: "happy" },
+        poses: { idle: "relaxed", poke: "wave", drag: "dangle" },
+        customBones: { head: [0, 0, 0], spine: [0, 0, 0], leftUpperArm: [0, 0, 1.15], rightUpperArm: [0, 0, -1.15], leftLowerArm: [0, 0, 0], rightLowerArm: [0, 0, 0] },
+        importedPoseData: null
+      };
+    }
+    return currentUser.modelPrefs;
+  }
+
+  let stageEl = null, renderer = null, scene = null, camera = null;
+  let activeVRM = null, activeMMD = null, modelType = null;
+  let availableExpressions = [];
+  let activeExpr = { name: "none", timer: 0 };
+  let activePoseMode = "idle";
+  let isDraggingModel = false, dragOffX = 0, dragOffY = 0, dragMoved = false;
+  let mouseNorm = { x: 0, y: 0 };
+  let THREE = null, GLTFLoader = null, VRMLoaderPlugin = null, VRMUtils = null, MMDLoader = null;
+
+  async function ensure3DEngines() {
+    if (THREE) return;
+    const base = "https://esm.sh" + "/";
+    THREE = await import(base + "three@0.170.0");
+    const gltfMod = await import(base + "three@0.170.0/examples/jsm/loaders/GLTFLoader.js?deps=three@0.170.0");
+    GLTFLoader = gltfMod.GLTFLoader;
+    const vrmMod = await import(base + "@pixiv/three-vrm@3.3.3?deps=three@0.170.0");
+    VRMLoaderPlugin = vrmMod.VRMLoaderPlugin;
+    VRMUtils = vrmMod.VRMUtils;
+    const mmdMod = await import(base + "three@0.170.0/examples/jsm/loaders/MMDLoader.js?deps=three@0.170.0");
+    MMDLoader = mmdMod.MMDLoader;
+  }
+
+
+  function getStagePixels() {
+    const mult = Math.max(1.5, Math.min(2.0, getModelPrefs().robotScale || 2.0));
+    return Math.round(135 * mult);
+  }
+
+  function destroyModelStage() {
+    if (renderer) {
+      renderer.dispose();
+      renderer = null;
+    }
+    if (stageEl) {
+      stageEl.remove();
+      stageEl = null;
+    }
+    activeVRM = null;
+    activeMMD = null;
+    modelType = null;
+    availableExpressions = [];
+  }
+
+  window.addEventListener("mousemove", (e) => {
+    mouseNorm.x = (e.clientX / window.innerWidth) * 2 - 1;
+    mouseNorm.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    if (!isDraggingModel || !stageEl) return;
+    dragMoved = true;
+    const r = desktop.getBoundingClientRect();
+    const nx = Math.max(0, Math.min(desktop.clientWidth - stageEl.offsetWidth, (e.clientX - r.left) - dragOffX));
+    const ny = Math.max(0, Math.min(desktop.clientHeight - stageEl.offsetHeight, (e.clientY - r.top) - dragOffY));
+    stageEl.style.left = `${nx}px`;
+    stageEl.style.top = `${ny}px`;
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (!isDraggingModel || !stageEl) return;
+    isDraggingModel = false;
+    stageEl.style.cursor = "grab";
+    const p = getModelPrefs();
+    p.posX = stageEl.offsetLeft;
+    p.posY = stageEl.offsetTop;
+    saveAccounts();
+    activeExpr.timer = 0.2;
+    if (!dragMoved) {
+      activePoseMode = "poke";
+      triggerExpression(p.triggers.poke, 2.0);
+      setTimeout(() => { if (!isDraggingModel) activePoseMode = "idle"; }, 2000);
+    } else {
+      activePoseMode = "idle";
+    }
+  });
+
+  async function mountModelFromDB() {
+    destroyModelStage();
+    const prefs = getModelPrefs();
+    if (!currentUser || !prefs.enabled) return;
+
+    const record = await loadUserModel(currentUser.name);
+    if (!record || !record.mainBuffer) return;
+
+    await ensure3DEngines();
+    const px = getStagePixels();
+
+    stageEl = document.createElement("div");
+    Object.assign(stageEl.style, {
+      position: "absolute",
+      width: `${px}px`,
+      height: `${px}px`,
+      left: `${prefs.posX ?? Math.max(10, desktop.clientWidth - px - 70)}px`,
+      top: `${prefs.posY ?? Math.max(10, desktop.clientHeight - px - 10)}px`,
+      zIndex: "4750",
+      cursor: "grab",
+      userSelect: "none"
+    });
+    stageEl.addEventListener("mousedown", (e) => {
+      e.stopPropagation();
+      isDraggingModel = true;
+      dragMoved = false;
+      stageEl.style.cursor = "grabbing";
+      activePoseMode = "drag";
+      triggerExpression(getModelPrefs().triggers.drag, 999);
+      const r = desktop.getBoundingClientRect();
+      dragOffX = (e.clientX - r.left) - stageEl.offsetLeft;
+      dragOffY = (e.clientY - r.top) - stageEl.offsetTop;
+    });
+    desktop.appendChild(stageEl);
+
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(28, 1, 0.1, 20);
+    camera.position.set(0, 1.15, 2.7);
+
+    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: false, powerPreference: "low-power" });
+    renderer.setPixelRatio(1);
+    renderer.setSize(px, px);
+    stageEl.appendChild(renderer.domElement);
+
+    const light = new THREE.DirectionalLight(0xffffff, 1.8);
+    light.position.set(1, 2, 2);
+    scene.add(light, new THREE.AmbientLight(0xffffff, 0.9));
+
+    const ext = record.fileName.split(".").pop().toLowerCase();
+    const mainBlobUrl = URL.createObjectURL(new Blob([record.mainBuffer]));
+
+    if (ext === "vrm") {
+      const loader = new GLTFLoader();
+      loader.register((parser) => new VRMLoaderPlugin(parser));
+      loader.load(mainBlobUrl, (gltf) => {
+        const vrm = gltf.userData.vrm;
+        if (!vrm) return;
+        VRMUtils.removeUnnecessaryVertices(gltf.scene);
+        VRMUtils.removeUnnecessaryJoints(gltf.scene);
+        vrm.scene.rotation.y = Math.PI;
+        scene.add(vrm.scene);
+        activeVRM = vrm;
+        modelType = "vrm";
+
+        const ignored = new Set(["aa", "ih", "ou", "ee", "oh", "blink", "blinkLeft", "blinkRight", "lookUp", "lookDown", "lookLeft", "lookRight"]);
+        availableExpressions = Object.keys(vrm.expressionManager?.expressionMap || {}).filter((k) => !ignored.has(k));
+
+        triggerExpression(prefs.triggers.login, 3.0);
+        activePoseMode = "idle";
+      });
+    } else if (ext === "pmx" || ext === "pmd") {
+      const texMap = {};
+      if (record.extraFiles) {
+        Object.entries(record.extraFiles).forEach(([k, buf]) => {
+          texMap[k.toLowerCase()] = URL.createObjectURL(new Blob([buf]));
+        });
+      }
+      const manager = new THREE.LoadingManager();
+      manager.setURLModifier((url) => {
+        const base = decodeURIComponent(url.split("/").pop()).toLowerCase();
+        return texMap[base] || url;
+      });
+      const mmdLoader = new MMDLoader(manager);
+      mmdLoader.load(mainBlobUrl, (mesh) => {
+        mesh.scale.setScalar(0.082);
+        mesh.position.y = 0.15;
+        scene.add(mesh);
+        activeMMD = mesh;
+        modelType = "mmd";
+        availableExpressions = Object.keys(mesh.morphTargetDictionary || {});
+        triggerExpression(prefs.triggers.login, 3.0);
+      });
+    }
+  }
+
+  function triggerExpression(name, seconds = 2.0) {
+    if (!name || name === "none") return;
+    activeExpr = { name, timer: seconds };
+  }
+
+  const POSE_PRESETS = {
+    tpose:    {},
+    relaxed:  { leftUpperArm: [0, 0, 1.15], rightUpperArm: [0, 0, -1.15], leftLowerArm: [0, 0, 0.15], rightLowerArm: [0, 0, -0.15] },
+    wave:     { leftUpperArm: [0, 0, 1.15], rightUpperArm: [0, 0, -2.35], rightLowerArm: [0, 0, -0.45], head: [0, 0, 0.12] },
+    dangle:   { leftUpperArm: [0, 0, 2.5], rightUpperArm: [0, 0, -2.5], spine: [0.12, 0, 0], head: [-0.2, 0, 0] },
+    facepalm: { leftUpperArm: [0, 0, 1.15], rightUpperArm: [-0.8, 0.4, -1.9], rightLowerArm: [-1.4, 0, -0.3], head: [0.28, 0, 0] }
+  };
+
+  function applyVRMPose(vrm, dt, t) {
+    const prefs = getModelPrefs();
+    const poseKey = prefs.poses[activePoseMode] || "relaxed";
+    let targetBones = POSE_PRESETS[poseKey] || POSE_PRESETS.relaxed;
+
+    if (poseKey === "custom") targetBones = prefs.customBones;
+    if (poseKey === "imported" && prefs.importedPoseData?.bones) targetBones = prefs.importedPoseData.bones;
+
+    const allBoneNames = ["head", "neck", "spine", "leftUpperArm", "rightUpperArm", "leftLowerArm", "rightLowerArm"];
+    allBoneNames.forEach((bName) => {
+      const node = vrm.humanoid?.getNormalizedBoneNode(bName);
+      if (!node) return;
+      const rot = targetBones[bName] || [0, 0, 0];
+      let rx = rot[0], ry = rot[1], rz = rot[2];
+
+      if (bName === "spine") rx += Math.sin(t * 2.2) * 0.03;
+      if (poseKey === "wave" && bName === "rightLowerArm") rz += Math.sin(t * 6) * 0.25;
+      if (prefs.lookAtCursor && bName === "head" && !isDraggingModel) {
+        ry += mouseNorm.x * 0.35;
+        rx -= mouseNorm.y * 0.22;
+      }
+
+      node.rotation.x = THREE.MathUtils.lerp(node.rotation.x, rx, dt * 8);
+      node.rotation.y = THREE.MathUtils.lerp(node.rotation.y, ry, dt * 8);
+      node.rotation.z = THREE.MathUtils.lerp(node.rotation.z, rz, dt * 8);
+    });
+  }
+
+  let lastFrame = 0, blinkClock = 0;
+  function renderModelLoop(now) {
+    requestAnimationFrame(renderModelLoop);
+    if (!renderer || !scene || !camera || isLocked || !currentUser || document.hidden) return;
+
+    const prefs = getModelPrefs();
+    const minInterval = 1000 / (prefs.fps || 30);
+    if (now - lastFrame < minInterval) return;
+    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
+    const t = now * 0.001;
+
+    if (activeExpr.timer > 0) {
+      activeExpr.timer -= dt;
+      if (activeExpr.timer <= 0) activeExpr.name = "none";
+    }
+
+    if (modelType === "vrm" && activeVRM) {
+      applyVRMPose(activeVRM, dt, t);
+
+      blinkClock += dt;
+      const blinkVal = (blinkClock % 4.2) < 0.14 ? 1.0 : 0.0;
+      activeVRM.expressionManager?.setValue("blink", blinkVal);
+
+      availableExpressions.forEach((expr) => {
+        const targetW = (expr === activeExpr.name) ? 1.0 : (expr === prefs.triggers.idle ? 0.5 : 0.0);
+        const cur = activeVRM.expressionManager?.getValue(expr) || 0;
+        activeVRM.expressionManager?.setValue(expr, THREE.MathUtils.lerp(cur, targetW, dt * 10));
+      });
+      activeVRM.update(dt);
+    } else if (modelType === "mmd" && activeMMD) {
+      activeMMD.rotation.y = prefs.lookAtCursor ? mouseNorm.x * 0.35 : 0;
+      activeMMD.position.y = 0.15 + Math.sin(t * 2.2) * 0.015;
+      if (activeMMD.morphTargetDictionary && activeMMD.morphTargetInfluences) {
+        availableExpressions.forEach((expr) => {
+          const idx = activeMMD.morphTargetDictionary[expr];
+          const targetW = (expr === activeExpr.name) ? 1.0 : 0.0;
+          activeMMD.morphTargetInfluences[idx] = THREE.MathUtils.lerp(activeMMD.morphTargetInfluences[idx], targetW, dt * 10);
+        });
+      }
+    }
+
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(renderModelLoop);
+
+  function openModelAdvancedWindow() {
+    const prefs = getModelPrefs();
+    const exprOpts = ["none", ...availableExpressions].map((e) => `<option value="${e}">${e}</option>`).join("");
+    const poseOpts = `
+      <option value="relaxed">Relaxed Idle</option>
+      <option value="wave">Wave</option>
+      <option value="dangle">Dangle</option>
+      <option value="facepalm">Facepalm</option>
+      <option value="tpose">T-Pose</option>
+      <option value="custom">Custom Sliders</option>
+      <option value="imported">Advanced+ Imported Pose</option>
+    `;
+
+    const w = openWin("Model Import — Advanced Settings", `
+      <div style="display:flex;flex-direction:column;gap:8px;font-size:11px">
+        <div style="background:#fff;border:1px solid #777;padding:6px">
+          <b>1. Model File (.vrm or .pmx/.pmd + textures)</b><br>
+          <input type="file" id="mi-file" accept=".vrm,.pmx,.pmd,.png,.jpg,.jpeg,.bmp,.spa,.sph,.tga" multiple style="margin-top:4px;width:100%">
+          <div style="color:#555;margin-top:3px">Tip: For MMD, select the .pmx/.pmd AND its texture images together.</div>
+        </div>
+
+        <div style="background:#fff;border:1px solid #777;padding:6px;display:flex;flex-direction:column;gap:5px">
+          <b>2. Size & Performance</b>
+          <label>Height: <b id="mi-sc-lbl">${prefs.robotScale.toFixed(1)}x</b> Wallpaper Robots (${getStagePixels()}px)
+            <input type="range" id="mi-scale" min="1.5" max="2.0" step="0.1" value="${prefs.robotScale}" style="width:100%">
+          </label>
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <label><input type="checkbox" id="mi-look" ${prefs.lookAtCursor ? "checked" : ""}> Look at Cursor</label>
+            <label>FPS: <select id="mi-fps"><option value="30">30</option><option value="60">60</option></select></label>
+          </div>
+        </div>
+
+        <div style="background:#fff;border:1px solid #777;padding:6px;display:flex;flex-direction:column;gap:4px">
+          <b>3. Expression Triggers</b> ${availableExpressions.length ? "" : "<span style='color:#777'>(Load model to list)</span>"}
+          <label style="display:flex;justify-content:space-between">When Poke: <select id="mi-ex-poke">${exprOpts}</select></label>
+          <label style="display:flex;justify-content:space-between">When Drag: <select id="mi-ex-drag">${exprOpts}</select></label>
+          <label style="display:flex;justify-content:space-between">On Login: <select id="mi-ex-login">${exprOpts}</select></label>
+          <label style="display:flex;justify-content:space-between">Idle Face: <select id="mi-ex-idle">${exprOpts}</select></label>
+        </div>
+
+        <div style="background:#fff;border:1px solid #777;padding:6px;display:flex;flex-direction:column;gap:4px">
+          <b>4. Pose Triggers (VRM)</b>
+          <label style="display:flex;justify-content:space-between">Idle Pose: <select id="mi-po-idle">${poseOpts}</select></label>
+          <label style="display:flex;justify-content:space-between">When Poke: <select id="mi-po-poke">${poseOpts}</select></label>
+          <label style="display:flex;justify-content:space-between">When Drag: <select id="mi-po-drag">${poseOpts}</select></label>
+        </div>
+
+        <details style="background:#eee;border:1px solid #777;padding:6px">
+          <summary style="font-weight:bold;cursor:pointer">Advanced+ Pose Data (JSON Import / Export)</summary>
+          <div style="margin-top:6px;display:flex;flex-direction:column;gap:5px">
+            <textarea id="mi-pose-json" rows="4" placeholder='{"name":"Victory","bones":{"rightUpperArm":[0,0,-2.4],"head":[0,0,0.1]}}' style="width:100%;font-family:monospace;font-size:10px">${prefs.importedPoseData ? JSON.stringify(prefs.importedPoseData) : ""}</textarea>
+            <div style="display:flex;gap:4px">
+              <button class="plat-btn" id="mi-load-pose" style="flex:1">Load Pose JSON</button>
+              <button class="plat-btn" id="mi-export-pose" style="flex:1">Export Current</button>
+            </div>
+          </div>
+        </details>
+      </div>
+    `, 330);
+
+    w.querySelector("#mi-fps").value = String(prefs.fps || 30);
+    ["poke", "drag", "login", "idle"].forEach((k) => {
+      const sel = w.querySelector(`#mi-ex-${k}`);
+      if (sel) { sel.value = prefs.triggers[k] || "none"; sel.onchange = () => { prefs.triggers[k] = sel.value; saveAccounts(); triggerExpression(sel.value, 1.5); }; }
+    });
+    ["idle", "poke", "drag"].forEach((k) => {
+      const sel = w.querySelector(`#mi-po-${k}`);
+      if (sel) { sel.value = prefs.poses[k] || "relaxed"; sel.onchange = () => { prefs.poses[k] = sel.value; activePoseMode = k; saveAccounts(); }; }
+    });
+
+    w.querySelector("#mi-scale").oninput = (e) => {
+      prefs.robotScale = Number(e.target.value);
+      const px = getStagePixels();
+      w.querySelector("#mi-sc-lbl").textContent = `${prefs.robotScale.toFixed(1)}x`;
+      if (stageEl && renderer) {
+        stageEl.style.width = `${px}px`;
+        stageEl.style.height = `${px}px`;
+        renderer.setSize(px, px);
+      }
+      saveAccounts();
+    };
+    w.querySelector("#mi-look").onchange = (e) => { prefs.lookAtCursor = e.target.checked; saveAccounts(); };
+    w.querySelector("#mi-fps").onchange = (e) => { prefs.fps = Number(e.target.value); saveAccounts(); };
+
+    w.querySelector("#mi-file").onchange = async (e) => {
+      const files = Array.from(e.target.files);
+      const main = files.find((f) => /\.(vrm|pmx|pmd)$/i.test(f.name));
+      if (!main) { alert("Please select a .vrm, .pmx, or .pmd model file."); return; }
+
+      const mainBuffer = await main.arrayBuffer();
+      const extraFiles = {};
+      for (const f of files) {
+        if (f !== main) extraFiles[f.name] = await f.arrayBuffer();
+      }
+      await saveUserModel(currentUser.name, { fileName: main.name, mainBuffer, extraFiles });
+      prefs.enabled = true;
+      saveAccounts();
+      await mountModelFromDB();
+      w.remove();
+      openModelAdvancedWindow();
+    };
+
+    w.querySelector("#mi-load-pose").onclick = () => {
+      try {
+        const parsed = JSON.parse(w.querySelector("#mi-pose-json").value);
+        if (!parsed.bones) throw new Error("Missing 'bones' object");
+        prefs.importedPoseData = parsed;
+        prefs.poses.idle = "imported";
+        activePoseMode = "idle";
+        saveAccounts();
+        alert(`Loaded pose: ${parsed.name || "Custom Pose"}`);
+      } catch (err) {
+        alert("Invalid Pose JSON: " + err.message);
+      }
+    };
+    w.querySelector("#mi-export-pose").onclick = () => {
+      const preset = POSE_PRESETS[prefs.poses.idle] || prefs.customBones;
+      w.querySelector("#mi-pose-json").value = JSON.stringify({ name: "Exported Pose", bones: preset }, null, 2);
+    };
+  }
+
+  const prevOpenPlugins = openPluginsWindow;
+  openPluginsWindow = function() {
+    prevOpenPlugins();
+    const wins = desktop.querySelectorAll(".plat-win");
+    const plugWin = wins[wins.length - 1];
+    const body = plugWin?.querySelector(".plat-body");
+    if (!body) return;
+
+    const prefs = getModelPrefs();
+    const card = document.createElement("div");
+    card.style.marginTop = "8px";
+    card.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #777;padding:8px">
+        <div style="flex:1">
+          <div style="font-weight:bold">Model Import</div>
+          <div style="font-size:11px;color:#444">3D Mascot (.vrm & .pmx/.pmd)</div>
+        </div>
+        <label style="font-weight:bold;display:flex;align-items:center;gap:4px">
+          <input type="checkbox" id="mi-on" ${prefs.enabled ? "checked" : ""}> On
+        </label>
+      </div>
+      <div style="background:#fff;border:1px solid #777;border-top:none;padding:6px 8px;display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:11px;color:#555">1-model PC safety cap</span>
+        <button class="plat-btn" id="mi-adv-btn">Advanced...</button>
+      </div>
+    `;
+    body.appendChild(card);
+
+    card.querySelector("#mi-on").onchange = async (e) => {
+      prefs.enabled = e.target.checked;
+      saveAccounts();
+      if (prefs.enabled) await mountModelFromDB();
+      else destroyModelStage();
+    };
+    card.querySelector("#mi-adv-btn").onclick = openModelAdvancedWindow;
+  };
+
+  const miPrevLoad = loadUserSession;
+  loadUserSession = function(acc) {
+    miPrevLoad(acc);
+    mountModelFromDB();
+  };
+  const miPrevAuth = showAuthScreen;
+  showAuthScreen = function(lockMode = false) {
+    miPrevAuth(lockMode);
+    if (!lockMode) destroyModelStage();
+  };
 })();
 </script>
 </body>
