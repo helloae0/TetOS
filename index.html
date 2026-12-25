@@ -1019,16 +1019,19 @@ document.addEventListener('click', (e) => {
 
   function applyIframeZoom() {
     document.querySelectorAll('iframe').forEach(frame => {
+      if (frame.parentElement) {
+        frame.parentElement.style.overflow = 'hidden';
+      }
       if (zoomLevel === 1.0) {
-        frame.style.transform = '';
-        frame.style.transformOrigin = '';
-        frame.style.width = '';
-        frame.style.height = '';
+        frame.style.removeProperty('transform');
+        frame.style.removeProperty('transform-origin');
+        frame.style.removeProperty('width');
+        frame.style.removeProperty('height');
       } else {
-        frame.style.transformOrigin = '0 0';
-        frame.style.transform = `scale(${zoomLevel})`;
-        frame.style.width = `${(100 / zoomLevel).toFixed(2)}%`;
-        frame.style.height = `${(100 / zoomLevel).toFixed(2)}%`;
+        frame.style.setProperty('transform-origin', '0 0', 'important');
+        frame.style.setProperty('transform', `scale(${zoomLevel})`, 'important');
+        frame.style.setProperty('width', `${(100 / zoomLevel).toFixed(2)}%`, 'important');
+        frame.style.setProperty('height', `${(100 / zoomLevel).toFixed(2)}%`, 'important');
       }
     });
     const label = document.getElementById('air-zoom-label');
@@ -1037,55 +1040,59 @@ document.addEventListener('click', (e) => {
 
   function injectZoomControls() {
     if (document.getElementById('air-zoom-box')) return;
-    const goBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Go');
+    const allEls = Array.from(document.querySelectorAll('button, input[type="button"], input[type="submit"], div, span'));
+    const goBtn = allEls.find(el => el.children.length === 0 && (el.textContent?.trim() === 'Go' || el.value?.trim() === 'Go'));
     if (!goBtn || !goBtn.parentElement) return;
 
     const box = document.createElement('span');
     box.id = 'air-zoom-box';
-    box.style.cssText = 'display:inline-flex;align-items:center;gap:2px;margin-left:4px;';
+    box.style.cssText = 'display:inline-flex;align-items:center;gap:2px;margin-left:4px;flex-shrink:0;';
 
-    const btnStyle = 'padding:1px 6px;font-family:inherit;font-size:12px;cursor:pointer;background:#eee;border:1px solid #000;box-shadow:1px 1px 0 #000;';
+    const btnStyle = 'padding:1px 6px;font-family:inherit;font-size:12px;cursor:pointer;background:#eee;color:#000;border:1px solid #000;box-shadow:1px 1px 0 #000;';
 
     const outBtn = document.createElement('button');
+    outBtn.type = 'button';
     outBtn.textContent = '-';
     outBtn.title = 'Zoom Out';
     outBtn.style.cssText = btnStyle;
-    outBtn.onclick = () => {
+    outBtn.onclick = (e) => {
+      e.stopPropagation();
       zoomLevel = Math.max(0.25, +(zoomLevel - 0.1).toFixed(2));
       applyIframeZoom();
     };
 
     const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
     resetBtn.id = 'air-zoom-label';
     resetBtn.textContent = '100%';
     resetBtn.title = 'Reset Zoom';
     resetBtn.style.cssText = btnStyle;
-    resetBtn.onclick = () => {
+    resetBtn.onclick = (e) => {
+      e.stopPropagation();
       zoomLevel = 1.0;
       applyIframeZoom();
     };
 
     const inBtn = document.createElement('button');
+    inBtn.type = 'button';
     inBtn.textContent = '+';
     inBtn.title = 'Zoom In';
     inBtn.style.cssText = btnStyle;
-    inBtn.onclick = () => {
+    inBtn.onclick = (e) => {
+      e.stopPropagation();
       zoomLevel = Math.min(2.5, +(zoomLevel + 0.1).toFixed(2));
       applyIframeZoom();
     };
 
     box.append(outBtn, resetBtn, inBtn);
-    goBtn.parentElement.appendChild(box);
+    goBtn.insertAdjacentElement('afterend', box);
   }
 
-  new MutationObserver(() => {
+  setInterval(() => {
     injectZoomControls();
     if (zoomLevel !== 1.0) applyIframeZoom();
-  }).observe(document.body, { childList: true, subtree: true });
-
-  injectZoomControls();
+  }, 400);
 })();
 </script>
 </body>
 </html>
-
