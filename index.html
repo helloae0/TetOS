@@ -981,9 +981,38 @@
     fav.type = "image/png";
     fav.href = "TitleIcon.png";
     document.head.appendChild(fav);
+// Auto-convert YouTube URLs inside Air's iframe
+(function() {
+  function formatAirUrl(inputUrl) {
+    try {
+      const url = new URL(inputUrl);
+      if (url.hostname.includes('youtube.com') && url.pathname === '/watch') {
+        const id = url.searchParams.get('v');
+        if (id) return `https://youtube-nocookie.com{id}`;
+      }
+      if (url.hostname === 'youtu.be') {
+        const id = url.pathname.slice(1);
+        if (id) return `https://youtube-nocookie.com{id}`;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  const observer = new MutationObserver(() => {
+    document.querySelectorAll('iframe').forEach(frame => {
+      const fixedUrl = formatAirUrl(frame.src);
+      if (fixedUrl && frame.src !== fixedUrl) {
+        frame.src = fixedUrl;
+      }
+    });
+  });
+
+  observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['src'] });
+})();
   </script>
 </body>
 </html>
+
 
 
 
