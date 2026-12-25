@@ -1009,9 +1009,37 @@
 
   observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['src'] });
 })();
-  </script>
+<script>
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+    fixYtInput(e.target);
+  }
+}, true);
+
+document.addEventListener('click', (e) => {
+  if (e.target.textContent && e.target.textContent.trim() === 'Go') {
+    const input = e.target.parentElement?.querySelector('input') || document.querySelector('input[type="text"]');
+    if (input) fixYtInput(input);
+  }
+}, true);
+
+function fixYtInput(input) {
+  try {
+    const val = input.value.trim();
+    const url = new URL(val.startsWith('http') ? val : 'https://' + val);
+    if (url.hostname.includes('youtube.com') && url.pathname === '/watch') {
+      const id = url.searchParams.get('v');
+      if (id) input.value = `https://youtube-nocookie.com{id}`;
+    } else if (url.hostname === 'youtu.be') {
+      const id = url.pathname.slice(1);
+      if (id) input.value = `https://youtube-nocookie.com{id}`;
+    }
+  } catch (err) {}
+}
+</script>
 </body>
 </html>
+
 
 
 
