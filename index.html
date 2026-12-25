@@ -1095,7 +1095,7 @@ document.addEventListener('click', (e) => {
   const ICON_SRC = "TetoIconShimeji.jpg";
   const FRAME_MS = 500; // Exact 0.5s sprite interval
 
-  const TETO_FRAMES = {
+   const TETO_FRAMES = {
     idle:  ["shime1.png", "shime1-2.png", "shime1-3.png", "shime1-4.png", "shime7-1.png", "shime7-2.png", "shime7-3.png"],
     walk:  ["shime2-1.png", "shime2-2.png", "shime2-3.png"],
     fall:  ["shime3-1.png", "shime3-2.png"],
@@ -1103,8 +1103,9 @@ document.addEventListener('click', (e) => {
     sit:   ["Shime5-1.png", "Shime5-2.png", "Shime5-3.png", "Shime5-4.png", "Shime9-1.png", "Shime9-2.png", "Shime9-3.png", "Shime9-4.png"],
     climb: ["shime6-1.png", "shime6-2.png", "shime6-3.png"],
     peek:  ["Shime10-1.png", "Shime10-2.png", "Shime10-3.png"],
-    poke:  ["shime13-1.png", "shime12-1.png", "shime12-2.png", "shime12-3.png", "shime12-4.png"]
+    poke:  ["shime13-1.png"]
   };
+
 
   const customSprites = {};
   const getSpriteSrc = (fn) => customSprites[fn] || (SPRITE_PATH + fn);
@@ -1317,6 +1318,7 @@ document.addEventListener('click', (e) => {
         <label style="font-size:11px">Load Custom Shimeji Folder:
           <input type="file" id="ext-sh-dir" webkitdirectory multiple accept="image/png,image/gif" style="font-size:11px;margin-top:3px">
         </label>
+        <button class="plat-btn" id="ext-sh-rst" style="margin-top:2px">Reset to Default Teto</button>
       </div>
     `, 310);
 
@@ -1324,6 +1326,7 @@ document.addEventListener('click', (e) => {
     const cntSl = w.querySelector("#ext-sh-cnt");
     const szSl = w.querySelector("#ext-sh-sz");
     const dirIn = w.querySelector("#ext-sh-dir");
+    const rstBtn = w.querySelector("#ext-sh-rst");
 
     const apply = () => {
       const p = getExtPrefs();
@@ -1335,6 +1338,50 @@ document.addEventListener('click', (e) => {
       saveAccounts();
       syncShimejis();
     };
+
+    onCb.onchange = apply;
+    cntSl.oninput = apply;
+    szSl.oninput = apply;
+
+    dirIn.onchange = (e) => {
+      const files = Array.from(e.target.files).filter((f) => /\.(png|gif)$/i.test(f.name));
+      if (!files.length) return;
+
+      Object.keys(customSprites).forEach((k) => delete customSprites[k]);
+      const byLower = {};
+      files.forEach((f) => {
+        const base = f.name.split("/").pop();
+        const url = URL.createObjectURL(f);
+        customSprites[base] = url;
+        byLower[base.toLowerCase()] = url;
+      });
+
+      const fallbackMap = {
+        "shime2-1.png": "shime2.png", "shime2-2.png": "shime3.png", "shime2-3.png": "shime2.png",
+        "shime3-1.png": "shime4.png", "shime3-2.png": "shime4.png",
+        "shime4-1.png": "shime5.png", "shime4-2.png": "shime6.png", "shime4-3.png": "shime7.png",
+        "shime5-1.png": "shime11.png", "shime9-1.png": "shime26.png",
+        "shime6-1.png": "shime12.png", "shime6-2.png": "shime13.png", "shime6-3.png": "shime14.png",
+        "shime13-1.png": "shime18.png"
+      };
+
+      Object.values(TETO_FRAMES).flat().forEach((expected) => {
+        if (customSprites[expected]) return;
+        const lowerHit = byLower[expected.toLowerCase()];
+        const stdHit = fallbackMap[expected.toLowerCase()] && byLower[fallbackMap[expected.toLowerCase()]];
+        customSprites[expected] = lowerHit || stdHit || byLower["shime1.png"] || Object.values(byLower)[0];
+      });
+
+      syncShimejis();
+    };
+
+    rstBtn.onclick = () => {
+      Object.keys(customSprites).forEach((k) => delete customSprites[k]);
+      dirIn.value = "";
+      syncShimejis();
+    };
+  }
+
 
     onCb.onchange = apply;
     cntSl.oninput = apply;
