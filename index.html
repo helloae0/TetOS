@@ -997,10 +997,10 @@ function fixYtInput(input) {
     }
 
     if (id) {
-      const s = String.fromCharCode(47);
       input.value = atob('aHR0cHM6Ly93d3cueW91dHViZS1ub2Nvb2tpZS5jb20vZW1iZWQv') + id;
     }
-
+  } catch (err) {}
+}
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
