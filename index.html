@@ -1482,7 +1482,7 @@ document.addEventListener('click', (e) => {
   }
 
   let stageEl = null, renderer = null, scene = null, camera = null;
-  let activeVRM = null, activeMMD = null, mmdHelper = null, modelType = null, mmdBaseY = 0;
+  let activeVRM = null, activeMMD = null, mmdHelper = null, mmdBoneMap = {}, mmdBaseRot = {}, modelType = null, mmdBaseY = 0;
   let modelAspect = 0.62;
   let availableExpressions = [];
   let activeExpr = { name: "none", timer: 0 };
@@ -1491,6 +1491,29 @@ document.addEventListener('click', (e) => {
   let mouseNorm = { x: 0, y: 0 };
   let THREE = null, GLTFLoader = null, VRMLoaderPlugin = null, VRMUtils = null, MMDLoader = null, MMDAnimationHelper = null, TGALoader = null;
   let ammoReady = false;
+
+  async function waitForAmmo(timeoutMs = 4000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (ammoReady) return true;
+      if (window.Ammo && typeof window.Ammo === "object") {
+        ammoReady = true;
+        return true;
+      }
+      if (typeof window.Ammo === "function") {
+        try {
+          window.Ammo = await window.Ammo();
+          ammoReady = true;
+          return true;
+        } catch (e) {
+          console.warn("Ammo init failed:", e);
+          return false;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  }
 
   async function ensure3DEngines() {
     if (!THREE) {
@@ -1501,16 +1524,7 @@ document.addEventListener('click', (e) => {
       ({ MMDAnimationHelper } = await import("three/addons/animation/MMDAnimationHelper.js"));
       ({ TGALoader } = await import("three/addons/loaders/TGALoader.js"));
     }
-    if (!ammoReady && typeof window.Ammo === "function") {
-      try {
-        window.Ammo = await window.Ammo();
-        ammoReady = true;
-      } catch (e) {
-        console.warn("Ammo init skipped:", e);
-      }
-    } else if (window.Ammo && typeof window.Ammo === "object") {
-      ammoReady = true;
-    }
+    await waitForAmmo(4000);
   }
 
   function getStagePixels() {
@@ -1534,16 +1548,13 @@ document.addEventListener('click', (e) => {
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
 
-    // Tightly match stage aspect ratio to model's actual width/height (with small side margin)
     modelAspect = Math.max(0.38, Math.min(1.15, (size.x * 1.12) / (size.y * 1.06)));
     applyStageSize(getStagePixels());
 
-    // Center X and Z, put feet (box.min.y) at y = 0
     obj.position.x -= center.x;
     obj.position.z -= center.z;
     obj.position.y -= box.min.y;
 
-    // Fit height cleanly with 6% headroom, pinning y = 0 (feet) right to bottom edge of screen
     const paddedH = size.y * 1.06;
     const fov = camera.fov * (Math.PI / 180);
     const distY = (paddedH / 2) / Math.tan(fov / 2);
@@ -1559,6 +1570,8 @@ document.addEventListener('click', (e) => {
       try { mmdHelper.remove(activeMMD); } catch (_) {}
     }
     mmdHelper = null;
+    mmdBoneMap = {};
+    mmdBaseRot = {};
     if (renderer) {
       renderer.dispose();
       renderer = null;
@@ -1602,6 +1615,42 @@ document.addEventListener('click', (e) => {
       activePoseMode = "idle";
     }
   });
+
+  // Map standard English bone keys to Japanese MMD bone names
+  const MMD_BONE_ALIASES = {
+    head: ["頭"],
+    neck: ["首"],
+    spine: ["上半身"],
+    leftUpperArm: ["左腕"],
+    rightUpperArm: ["右腕"],
+    leftLowerArm: ["左ひじ"],
+    rightLowerArm: ["右ひじ"],
+    leftUpperLeg: ["左足"],
+    rightUpperLeg: ["右足"],
+    leftLowerLeg: ["左ひざ"],
+    rightLowerLeg: ["右ひざ"]
+  };
+
+  function setupMMDBones(mesh) {
+    mmdBoneMap = {};
+    mmdBaseRot = {};
+    const bones = mesh.skeleton?.bones || [];
+    Object.entries(MMD_BONE_ALIASES).forEach(([key, names]) => {
+      const found = bones.find((b) => names.includes(b.name));
+      if (found) {
+        mmdBoneMap[key] = found;
+        mmdBaseRot[key] = [found.rotation.x, found.rotation.y, found.rotation.z];
+      }
+    });
+    // Fallback if Ammo physics isn't available: flare front skirt bones slightly so legs don't poke through
+    if (!ammoReady) {
+      bones.forEach((b) => {
+        if (b.name.includes("スカート") && (b.name.includes("前") || b.name.includes("F"))) {
+          b.rotation.x -= 0.16;
+        }
+      });
+    }
+  }
 
   async function mountModelFromDB() {
     destroyModelStage();
@@ -1741,11 +1790,12 @@ document.addEventListener('click', (e) => {
           mmdBaseY = mesh.position.y;
           activeMMD = mesh;
           modelType = "mmd";
+          setupMMDBones(mesh);
 
           if (ammoReady && MMDAnimationHelper) {
             try {
               mmdHelper = new MMDAnimationHelper({ afterglow: 0 });
-              mmdHelper.add(mesh, { physics: true });
+              mmdHelper.add(mesh, { physics: true, warmup: 60 });
             } catch (physErr) {
               console.warn("MMD Physics fallback:", physErr);
               mmdHelper = null;
@@ -1754,6 +1804,7 @@ document.addEventListener('click', (e) => {
 
           availableExpressions = Object.keys(mesh.morphTargetDictionary || {});
           triggerExpression(prefs.triggers.login, 3.0);
+          activePoseMode = "idle";
         },
         undefined,
         (err) => alert("MMD/PMX Load Error: " + (err?.message || err))
@@ -1766,23 +1817,30 @@ document.addEventListener('click', (e) => {
     activeExpr = { name, timer: seconds };
   }
 
+  // Unified Prebuilt Poses (automatically work on both VRM and MMD!)
   const POSE_PRESETS = {
     tpose:    {},
-    relaxed:  { leftUpperArm: [0, 0, 1.15], rightUpperArm: [0, 0, -1.15], leftLowerArm: [0, 0, 0.15], rightLowerArm: [0, 0, -0.15] },
-    wave:     { leftUpperArm: [0, 0, 1.15], rightUpperArm: [0, 0, -2.35], rightLowerArm: [0, 0, -0.45], head: [0, 0, 0.12] },
-    dangle:   { leftUpperArm: [0, 0, 2.5], rightUpperArm: [0, 0, -2.5], spine: [0.12, 0, 0], head: [-0.2, 0, 0] },
-    facepalm: { leftUpperArm: [0, 0, 1.15], rightUpperArm: [-0.8, 0.4, -1.9], rightLowerArm: [-1.4, 0, -0.3], head: [0.28, 0, 0] }
+    relaxed:  { leftUpperArm: [0, 0, 0.55], rightUpperArm: [0, 0, -0.55], leftLowerArm: [0, 0, 0.12], rightLowerArm: [0, 0, -0.12] },
+    wave:     { leftUpperArm: [0, 0, 0.55], rightUpperArm: [0, 0, -2.15], rightLowerArm: [0, 0, -0.45], head: [0, 0, 0.12] },
+    cheer:    { leftUpperArm: [0, 0, 2.25], rightUpperArm: [0, 0, -2.25], leftLowerArm: [0, 0, 0.35], rightLowerArm: [0, 0, -0.35], head: [-0.08, 0, 0] },
+    shy:      { leftUpperArm: [0.25, 0.3, 0.65], rightUpperArm: [0.25, -0.3, -0.65], leftLowerArm: [-0.7, 0.4, 0.4], rightLowerArm: [-0.7, -0.4, -0.4], head: [0.15, 0.12, 0.08] },
+    dangle:   { leftUpperArm: [0, 0, 2.4], rightUpperArm: [0, 0, -2.4], spine: [0.12, 0, 0], head: [-0.2, 0, 0] },
+    facepalm: { leftUpperArm: [0, 0, 0.55], rightUpperArm: [-0.8, 0.4, -1.9], rightLowerArm: [-1.4, 0, -0.3], head: [0.28, 0, 0] }
   };
+
+  function getActiveTargetBones() {
+    const prefs = getModelPrefs();
+    const poseKey = prefs.poses[activePoseMode] || "relaxed";
+    if (poseKey === "custom") return { poseKey, bones: prefs.customBones };
+    if (poseKey === "imported" && prefs.importedPoseData?.bones) return { poseKey, bones: prefs.importedPoseData.bones };
+    return { poseKey, bones: POSE_PRESETS[poseKey] || POSE_PRESETS.relaxed };
+  }
 
   function applyVRMPose(vrm, dt, t) {
     const prefs = getModelPrefs();
-    const poseKey = prefs.poses[activePoseMode] || "relaxed";
-    let targetBones = POSE_PRESETS[poseKey] || POSE_PRESETS.relaxed;
-
-    if (poseKey === "custom") targetBones = prefs.customBones;
-    if (poseKey === "imported" && prefs.importedPoseData?.bones) targetBones = prefs.importedPoseData.bones;
-
+    const { poseKey, bones: targetBones } = getActiveTargetBones();
     const allBoneNames = ["head", "neck", "spine", "leftUpperArm", "rightUpperArm", "leftLowerArm", "rightLowerArm"];
+
     allBoneNames.forEach((bName) => {
       const node = vrm.humanoid?.getNormalizedBoneNode(bName);
       if (!node) return;
@@ -1799,6 +1857,35 @@ document.addEventListener('click', (e) => {
       node.rotation.x = THREE.MathUtils.lerp(node.rotation.x, rx, dt * 8);
       node.rotation.y = THREE.MathUtils.lerp(node.rotation.y, ry, dt * 8);
       node.rotation.z = THREE.MathUtils.lerp(node.rotation.z, rz, dt * 8);
+    });
+  }
+
+  function applyMMDPose(dt, t) {
+    const prefs = getModelPrefs();
+    const { poseKey, bones: targetBones } = getActiveTargetBones();
+
+    Object.entries(mmdBoneMap).forEach(([bName, bone]) => {
+      const base = mmdBaseRot[bName] || [0, 0, 0];
+      const rot = targetBones[bName] || [0, 0, 0];
+      // MMD arms start in an A-pose (~35 deg down), so subtract base arm angle when posing arms
+      let ax = rot[0], ay = rot[1], az = rot[2];
+      if (bName === "leftUpperArm") az = Math.max(0, az - 0.55);
+      if (bName === "rightUpperArm") az = Math.min(0, az + 0.55);
+
+      let rx = base[0] + ax;
+      let ry = base[1] + ay;
+      let rz = base[2] + az;
+
+      if (bName === "spine") rx += Math.sin(t * 2.2) * 0.03;
+      if (poseKey === "wave" && bName === "rightLowerArm") rz += Math.sin(t * 6) * 0.25;
+      if (prefs.lookAtCursor && bName === "head" && !isDraggingModel) {
+        ry += mouseNorm.x * 0.38;
+        rx -= mouseNorm.y * 0.24;
+      }
+
+      bone.rotation.x = THREE.MathUtils.lerp(bone.rotation.x, rx, dt * 8);
+      bone.rotation.y = THREE.MathUtils.lerp(bone.rotation.y, ry, dt * 8);
+      bone.rotation.z = THREE.MathUtils.lerp(bone.rotation.z, rz, dt * 8);
     });
   }
 
@@ -1833,7 +1920,7 @@ document.addEventListener('click', (e) => {
       });
       activeVRM.update(dt);
     } else if (modelType === "mmd" && activeMMD) {
-      activeMMD.rotation.y = prefs.lookAtCursor ? mouseNorm.x * 0.35 : 0;
+      applyMMDPose(dt, t);
       activeMMD.position.y = mmdBaseY + Math.max(0, Math.sin(t * 2.2) * 0.015);
       if (mmdHelper) {
         mmdHelper.update(dt);
@@ -1841,7 +1928,7 @@ document.addEventListener('click', (e) => {
       if (activeMMD.morphTargetDictionary && activeMMD.morphTargetInfluences) {
         availableExpressions.forEach((expr) => {
           const idx = activeMMD.morphTargetDictionary[expr];
-          const targetW = (expr === activeExpr.name) ? 1.0 : 0.0;
+          const targetW = (expr === activeExpr.name) ? 1.0 : (expr === prefs.triggers.idle ? 0.5 : 0.0);
           activeMMD.morphTargetInfluences[idx] = THREE.MathUtils.lerp(activeMMD.morphTargetInfluences[idx], targetW, dt * 10);
         });
       }
@@ -1858,10 +1945,11 @@ document.addEventListener('click', (e) => {
     const poseOpts = `
       <option value="relaxed">Relaxed Idle</option>
       <option value="wave">Wave</option>
+      <option value="cheer">Cheer (Both Hands)</option>
+      <option value="shy">Shy / Cute</option>
       <option value="dangle">Dangle</option>
       <option value="facepalm">Facepalm</option>
-      <option value="tpose">T-Pose</option>
-      <option value="custom">Custom Sliders</option>
+      <option value="tpose">Default / T-Pose</option>
       <option value="imported">Advanced+ Imported Pose</option>
     `;
 
@@ -1895,7 +1983,7 @@ document.addEventListener('click', (e) => {
         </div>
 
         <div style="background:#fff;border:1px solid #777;padding:6px;display:flex;flex-direction:column;gap:4px">
-          <b>4. Pose Triggers (VRM)</b>
+          <b>4. Pose Triggers (VRM & MMD)</b>
           <label style="display:flex;justify-content:space-between">Idle Pose: <select id="mi-po-idle">${poseOpts}</select></label>
           <label style="display:flex;justify-content:space-between">When Poke: <select id="mi-po-poke">${poseOpts}</select></label>
           <label style="display:flex;justify-content:space-between">When Drag: <select id="mi-po-drag">${poseOpts}</select></label>
