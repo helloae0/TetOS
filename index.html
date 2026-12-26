@@ -1518,42 +1518,61 @@ function setupMMDBones(mesh){
 }
 function updateLightweightPhysics(dt,t){
   const prefs=getModelPrefs(),[sx,sy,sz]=prefs.skirtOffset||[-0.22,0,0.08],sp=prefs.springPhysics!==false;
-  dragVelX=THREE.MathUtils.clamp(dragVelX*Math.pow(0.04,dt),-2.5,2.5);dragVelY=THREE.MathUtils.clamp(dragVelY*Math.pow(0.04,dt),-2.5,2.5);
-  if(modelType==="mmd"&&springBones.length){
-    springBones.forEach(sb=>{
-      const b=sb.bone,base=b.userData.baseRot||Z0;
-      let rx=0,ry=0,rz=0;
-      if(sb.kind==="skirt"){const sit=isSittingPoseActive();rx=sit?(sb.isBack?-0.38:0.95):sx*(sb.isBack?-1:1);ry=sy;rz=(sz+(sit?0.04:0))*(sb.isLeft?1:(sb.isRight?-1:0));}
-      if(sp){
-        const w=sb.kind==="hair"?0.28:(sb.kind==="acc"?0.35:0.14);
-        const tz=rz+Math.sin(t*2.4+sb.phase)*(sb.kind==="hair"?0.035:0.015)-dragVelX*w;
-        const tx=rx+Math.cos(t*1.9+sb.phase)*0.015+dragVelY*w*(sb.isBack?-1:1);
-        sb.velX=(sb.velX+(tx-sb.angX)*95*dt)*Math.exp(-8.5*dt);sb.velZ=(sb.velZ+(tz-sb.angZ)*95*dt)*Math.exp(-8.5*dt);
-        sb.angX+=sb.velX*dt;sb.angZ+=sb.velZ*dt;
-        if(sb.kind==="skirt"&&sb.isFront)sb.angX=Math.min(sb.angX,rx+0.04);
-      }else{sb.angX=rx;sb.angZ=rz;}
-      b.rotation.x=base[0]+sb.angX;b.rotation.y=base[1]+ry;b.rotation.z=base[2]+sb.angZ;
+function updateLightweightPhysics(dt, t) {
+  const prefs = getModelPrefs(), [sx, sy, sz] = prefs.skirtOffset || [-0.22, 0, 0.08], sp = prefs.springPhysics !== false;
+  dragVelX = THREE.MathUtils.clamp(dragVelX * Math.pow(0.04, dt), -2.5, 2.5);
+  dragVelY = THREE.MathUtils.clamp(dragVelY * Math.pow(0.04, dt), -2.5, 2.5);
+
+  if (modelType === "mmd" && springBones.length) {
+    const sit = isSittingPoseActive();
+    springBones.forEach((sb) => {
+      const b = sb.bone, base = b.userData.baseRot || Z0;
+      let rx = 0, ry = 0, rz = 0;
+
+      if (sb.kind === "skirt") {
+        // Static anti-clip skirt shaping (no skirt spring physics)
+        if (sit) {
+          rx = sb.isBack ? -0.46 : 1.22;
+          ry = sy;
+          const sideSign = sb.isLeft ? 1 : (sb.isRight ? -1 : 0);
+          // Pull back/side skirt panels inward so the back matches the sleek front width
+          rz = sb.isBack ? (-0.14 * sideSign) : (0.02 * sideSign);
+        } else {
+          rx = sx * (sb.isBack ? -1 : 1);
+          ry = sy;
+          rz = sz * (sb.isLeft ? 1 : (sb.isRight ? -1 : 0));
+        }
+        sb.angX = rx;
+        sb.angZ = rz;
+      } else if (sp) {
+        // Boosted hair & accessory spring physics
+        const w = sb.kind === "hair" ? 0.55 : 0.45;
+        const tz = Math.sin(t * 2.6 + sb.phase) * (sb.kind === "hair" ? 0.075 : 0.03) - dragVelX * w;
+        const tx = Math.cos(t * 2.1 + sb.phase) * (sb.kind === "hair" ? 0.035 : 0.015) + dragVelY * w * (sb.isBack ? -1 : 1);
+        sb.velX = (sb.velX + (tx - sb.angX) * 75 * dt) * Math.exp(-6.5 * dt);
+        sb.velZ = (sb.velZ + (tz - sb.angZ) * 75 * dt) * Math.exp(-6.5 * dt);
+        sb.angX += sb.velX * dt;
+        sb.angZ += sb.velZ * dt;
+      } else {
+        sb.angX = 0;
+        sb.angZ = 0;
+      }
+
+      b.rotation.x = base.at(0) + sb.angX;
+      b.rotation.y = base.at(1) + ry;
+      b.rotation.z = base.at(2) + sb.angZ;
     });
   }
-  if(modelType==="mmd"&&activeMMD){
-    activeMMD.rotation.z=sp?THREE.MathUtils.lerp(activeMMD.rotation.z,-dragVelX*0.06,dt*10):0;
-    activeMMD.rotation.x=sp?THREE.MathUtils.lerp(activeMMD.rotation.x,dragVelY*0.05,dt*10):0;
-  }else if(modelType==="vrm"&&activeVRM){
-    activeVRM.scene.rotation.z=sp?THREE.MathUtils.lerp(activeVRM.scene.rotation.z,-dragVelX*0.08,dt*10):0;
-    activeVRM.scene.rotation.x=sp?THREE.MathUtils.lerp(activeVRM.scene.rotation.x,dragVelY*0.06,dt*10):0;
-    if(activeVRM.springBoneManager&&activeVRM.springBoneManager.joints){
-      activeVRM.springBoneManager.joints.forEach(j=>{
-        const b=j.bone;if(!b)return;const n=b.name.toLowerCase();
-        if(n.includes("skirt")||n.includes("スカート")){
-          if(!b.userData.vrmSkirtInit&&j._initialLocalRotation)b.userData.vrmSkirtInit=j._initialLocalRotation.clone();
-          if(b.userData.vrmSkirtInit){
-            const dX=(n.includes("back")||n.includes("後")||n.includes("_b"))?-1:1,dZ=(n.includes("left")||n.includes("左")||n.includes("_l"))?-1:((n.includes("right")||n.includes("右")||n.includes("_r"))?1:0);
-            j._initialLocalRotation.copy(b.userData.vrmSkirtInit).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(sx*dX,sy,sz*dZ)));
-          }
-        }
-      });
-    }
+
+  if (modelType === "mmd" && activeMMD) {
+    activeMMD.rotation.z = sp ? THREE.MathUtils.lerp(activeMMD.rotation.z, -dragVelX * 0.06, dt * 10) : 0;
+    activeMMD.rotation.x = sp ? THREE.MathUtils.lerp(activeMMD.rotation.x, dragVelY * 0.05, dt * 10) : 0;
+  } else if (modelType === "vrm" && activeVRM) {
+    activeVRM.scene.rotation.z = sp ? THREE.MathUtils.lerp(activeVRM.scene.rotation.z, -dragVelX * 0.08, dt * 10) : 0;
+    activeVRM.scene.rotation.x = sp ? THREE.MathUtils.lerp(activeVRM.scene.rotation.x, dragVelY * 0.06, dt * 10) : 0;
   }
+}
+  
 }
 async function mountModelFromDB(){
   destroyModelStage();const prefs=getModelPrefs();if(!currentUser||!prefs.enabled)return;
@@ -1688,13 +1707,14 @@ const POSE_PRESETS = {
     leftLowerArm: [0, -0.22, -0.18], rightLowerArm: [0, 0.22, 0.18],
     leftUpperLeg: [0, 0, -0.03], rightUpperLeg: [0, 0, 0.03]
   },
-  sit: {
-    head: [0.05, 0, 0.03], spine: [-0.05, 0, 0],
+    sit: {
+    head: [0.05, 0, 0.03], spine: [-0.08, 0, 0], hips: [0.08, 0.001, 0.001],
     leftUpperArm: [0.16, -0.08, -1.18], rightUpperArm: [0.16, 0.08, 1.18],
     leftLowerArm: [-0.32, -0.22, -0.15], rightLowerArm: [-0.32, 0.22, 0.15],
     leftUpperLeg: [1.35, 0, -0.05], rightUpperLeg: [1.35, 0, 0.05],
     leftLowerLeg: [-1.45, 0, 0], rightLowerLeg: [-1.45, 0, 0]
   },
+
   yawn: {
     head: [-0.22, 0.04, 0.05], spine: [-0.1, 0, 0],
     leftUpperArm: [-0.35, -0.15, -2.15], rightUpperArm: [-0.35, 0.15, 2.15],
