@@ -1484,9 +1484,9 @@ document.addEventListener('click', (e) => {
 
 
   function getStagePixels() {
-    const mult = Math.max(1.5, Math.min(2.0, getModelPrefs().robotScale || 2.0));
-    return Math.round(135 * mult);
-  }
+  return Math.max(120, Math.min(360, Number(getModelPrefs().stagePx) || 240));
+}
+
 
   function destroyModelStage() {
     if (renderer) {
@@ -1581,11 +1581,25 @@ document.addEventListener('click', (e) => {
     light.position.set(1, 2, 2);
     scene.add(light, new THREE.AmbientLight(0xffffff, 0.9));
 
-    const ext = record.fileName.split(".").pop().toLowerCase();
+        const ext = record.fileName.split(".").pop().toLowerCase();
     const mainBlobUrl = URL.createObjectURL(new Blob([record.mainBuffer]));
 
+    const texMap = {};
+    if (record.extraFiles) {
+      Object.entries(record.extraFiles).forEach(([k, buf]) => {
+        texMap[k.toLowerCase()] = URL.createObjectURL(new Blob([buf]));
+      });
+    }
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier((url) => {
+      if (url.startsWith("data:") || url === mainBlobUrl) return url;
+      const clean = decodeURIComponent(url.replace(/^blob:https?:\/\/[^/]+\//, "")).toLowerCase();
+      const base = clean.split("/").pop();
+      return texMap[clean] || texMap[base] || url;
+    });
+
     if (ext === "vrm") {
-      const loader = new GLTFLoader();
+      const loader = new GLTFLoader(manager);
       loader.register((parser) => new VRMLoaderPlugin(parser));
       loader.load(mainBlobUrl, (gltf) => {
         const vrm = gltf.userData.vrm;
@@ -1604,17 +1618,6 @@ document.addEventListener('click', (e) => {
         activePoseMode = "idle";
       });
     } else if (ext === "pmx" || ext === "pmd") {
-      const texMap = {};
-      if (record.extraFiles) {
-        Object.entries(record.extraFiles).forEach(([k, buf]) => {
-          texMap[k.toLowerCase()] = URL.createObjectURL(new Blob([buf]));
-        });
-      }
-      const manager = new THREE.LoadingManager();
-      manager.setURLModifier((url) => {
-        const base = decodeURIComponent(url.split("/").pop()).toLowerCase();
-        return texMap[base] || url;
-      });
       const mmdLoader = new MMDLoader(manager);
       mmdLoader.load(mainBlobUrl, (mesh) => {
         mesh.scale.setScalar(0.082);
@@ -1626,11 +1629,12 @@ document.addEventListener('click', (e) => {
         triggerExpression(prefs.triggers.login, 3.0);
       });
     }
-  }
+
 
   function triggerExpression(name, seconds = 2.0) {
     if (!name || name === "none") return;
     activeExpr = { name, timer: seconds };
+  }
   }
 
   const POSE_PRESETS = {
@@ -1714,9 +1718,9 @@ document.addEventListener('click', (e) => {
     renderer.render(scene, camera);
   }
   requestAnimationFrame(renderModelLoop);
-
   function openModelAdvancedWindow() {
     const prefs = getModelPrefs();
+    const curPx = getStagePixels();
     const exprOpts = ["none", ...availableExpressions].map((e) => `<option value="${e}">${e}</option>`).join("");
     const poseOpts = `
       <option value="relaxed">Relaxed Idle</option>
@@ -1731,15 +1735,16 @@ document.addEventListener('click', (e) => {
     const w = openWin("Model Import — Advanced Settings", `
       <div style="display:flex;flex-direction:column;gap:8px;font-size:11px">
         <div style="background:#fff;border:1px solid #777;padding:6px">
-          <b>1. Model File (.vrm or .pmx/.pmd + textures)</b><br>
-          <input type="file" id="mi-file" accept=".vrm,.pmx,.pmd,.png,.jpg,.jpeg,.bmp,.spa,.sph,.tga" multiple style="margin-top:4px;width:100%">
-          <div style="color:#555;margin-top:3px">Tip: For MMD, select the .pmx/.pmd AND its texture images together.</div>
+          <b>1. Load Model File (.vrm or .pmx/.pmd)</b><br>
+          <input type="file" id="mi-file" accept=".vrm,.pmx,.pmd" style="margin-top:4px;width:100%">
+          <div style="margin-top:6px"><b>Or Load Model Folder (with tex/ folder)</b></div>
+          <input type="file" id="mi-dir" webkitdirectory multiple style="margin-top:3px;width:100%">
         </div>
 
         <div style="background:#fff;border:1px solid #777;padding:6px;display:flex;flex-direction:column;gap:5px">
           <b>2. Size & Performance</b>
-          <label>Height: <b id="mi-sc-lbl">${prefs.robotScale.toFixed(1)}x</b> Wallpaper Robots (${getStagePixels()}px)
-            <input type="range" id="mi-scale" min="1.5" max="2.0" step="0.1" value="${prefs.robotScale}" style="width:100%">
+          <label>Size: <b id="mi-sc-lbl">${curPx}px</b>
+            <input type="range" id="mi-scale" min="150" max="350" step="10" value="${curPx}" style="width:100%">
           </label>
           <div style="display:flex;justify-content:space-between;align-items:center">
             <label><input type="checkbox" id="mi-look" ${prefs.lookAtCursor ? "checked" : ""}> Look at Cursor</label>
@@ -1786,9 +1791,9 @@ document.addEventListener('click', (e) => {
     });
 
     w.querySelector("#mi-scale").oninput = (e) => {
-      prefs.robotScale = Number(e.target.value);
+      prefs.stagePx = Number(e.target.value);
       const px = getStagePixels();
-      w.querySelector("#mi-sc-lbl").textContent = `${prefs.robotScale.toFixed(1)}x`;
+      w.querySelector("#mi-sc-lbl").textContent = `${px}px`;
       if (stageEl && renderer) {
         stageEl.style.width = `${px}px`;
         stageEl.style.height = `${px}px`;
@@ -1799,15 +1804,20 @@ document.addEventListener('click', (e) => {
     w.querySelector("#mi-look").onchange = (e) => { prefs.lookAtCursor = e.target.checked; saveAccounts(); };
     w.querySelector("#mi-fps").onchange = (e) => { prefs.fps = Number(e.target.value); saveAccounts(); };
 
-    w.querySelector("#mi-file").onchange = async (e) => {
-      const files = Array.from(e.target.files);
+    const handleModelFiles = async (fileList) => {
+      const files = Array.from(fileList);
       const main = files.find((f) => /\.(vrm|pmx|pmd)$/i.test(f.name));
-      if (!main) { alert("Please select a .vrm, .pmx, or .pmd model file."); return; }
+      if (!main) { alert("No .vrm, .pmx, or .pmd file found."); return; }
 
       const mainBuffer = await main.arrayBuffer();
       const extraFiles = {};
       for (const f of files) {
-        if (f !== main) extraFiles[f.name] = await f.arrayBuffer();
+        if (f !== main) {
+          const rel = (f.webkitRelativePath || f.name).replace(/^[^/]+\//, "");
+          const buf = await f.arrayBuffer();
+          extraFiles[rel] = buf;
+          extraFiles[f.name] = buf;
+        }
       }
       await saveUserModel(currentUser.name, { fileName: main.name, mainBuffer, extraFiles });
       prefs.enabled = true;
@@ -1816,6 +1826,9 @@ document.addEventListener('click', (e) => {
       w.remove();
       openModelAdvancedWindow();
     };
+
+    w.querySelector("#mi-file").onchange = (e) => handleModelFiles(e.target.files);
+    w.querySelector("#mi-dir").onchange = (e) => handleModelFiles(e.target.files);
 
     w.querySelector("#mi-load-pose").onclick = () => {
       try {
@@ -1835,6 +1848,7 @@ document.addEventListener('click', (e) => {
       w.querySelector("#mi-pose-json").value = JSON.stringify({ name: "Exported Pose", bones: preset }, null, 2);
     };
   }
+
 
   const prevOpenPlugins = openPluginsWindow;
   openPluginsWindow = function() {
