@@ -1621,6 +1621,7 @@ document.addEventListener('click', (e) => {
       });
     } else if (ext === "pmx" || ext === "pmd") {
       const mmdLoader = new MMDLoader(manager);
+      mmdLoader.setResourcePath("");
       mmdLoader.load(mainBlobUrl, (mesh) => {
         mesh.scale.setScalar(0.082);
         mesh.position.y = 0.15;
