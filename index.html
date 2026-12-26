@@ -1990,11 +1990,41 @@ openPluginsWindow = function() {
   card.querySelector("#mi-on").onchange = async (e) => { p.enabled = e.target.checked; saveAccounts(); if (p.enabled) await mountModelFromDB(); else destroyModelStage(); };
   card.querySelector("#mi-adv-btn").onclick = openModelAdvancedWindow;
 };
-
 const miPrevLoad = loadUserSession;
 loadUserSession = function(a) { miPrevLoad(a); mountModelFromDB(); };
 const miPrevAuth = showAuthScreen;
-showAuthScreen = function(l = false) { miPrevAuth(l); if (!l) destroyModelStage(); };
+showAuthScreen = function(l = false) { miPrevAuth(l); if (!l) destroyModelStage(); }
+const _origOpenModelAdv = openModelAdvancedWindow;
+openModelAdvancedWindow = function() {
+  _origOpenModelAdv();
+  const wins = document.querySelectorAll(".plat-win");
+  const w = wins[wins.length - 1];
+  const expBtn = w && w.querySelector("#mi-export-pose");
+  if (!expBtn || w.querySelector("#mi-export-code")) return;
+
+  const codeBtn = document.createElement("button");
+  codeBtn.id = "mi-export-code";
+  codeBtn.className = "plat-btn";
+  codeBtn.style.flex = "1";
+  codeBtn.textContent = "Export Code";
+  expBtn.parentNode.appendChild(codeBtn);
+
+  codeBtn.onclick = () => {
+    const p = getModelPrefs();
+    const src = p.poses.idle === "custom" ? p.customBones : (POSE_PRESETS[p.poses.idle] || p.customBones);
+    const clean = {};
+    Object.entries(src).forEach(([k, v]) => {
+      if (Array.isArray(v) && (v[0] !== 0 || v[1] !== 0 || v[2] !== 0)) {
+        clean[k] = v.map((n) => Number(n.toFixed(2)));
+      }
+    });
+    const codeSnippet = `// Posed on: ${modelType || "unknown"} | Behavior: ${p.customPoseType || "standard"}\nmyNewPose: ${JSON.stringify(clean)},`;
+    const ta = w.querySelector("#mi-pose-json");
+    ta.value = codeSnippet;
+    ta.select();
+    navigator.clipboard?.writeText(codeSnippet).catch(() => {});
+  };
+};
 })();
 </script>
 </body>
