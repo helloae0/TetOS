@@ -1684,45 +1684,45 @@ const POSE_PRESETS = {
   },
   relaxed: {
     head: [0.03, 0, 0.04], spine: [0.02, 0, 0],
-    leftUpperArm: [0.05, -0.06, -1.18], rightUpperArm: [0.05, 0.06, 1.18],
+    leftUpperArm: [0.06, -0.05, -1.22], rightUpperArm: [0.06, 0.05, 1.22],
     leftLowerArm: [0, -0.22, -0.18], rightLowerArm: [0, 0.22, 0.18],
     leftUpperLeg: [0, 0, -0.03], rightUpperLeg: [0, 0, 0.03]
   },
   sit: {
-    head: [0.04, 0, 0.03], spine: [-0.06, 0, 0],
-    leftUpperArm: [0.18, -0.08, -1.12], rightUpperArm: [0.18, 0.08, 1.12],
-    leftLowerArm: [-0.35, -0.2, -0.15], rightLowerArm: [-0.35, 0.2, 0.15],
-    leftUpperLeg: [1.38, 0, -0.06], rightUpperLeg: [1.38, 0, 0.06],
-    leftLowerLeg: [-1.48, 0, 0], rightLowerLeg: [-1.48, 0, 0]
+    head: [0.05, 0, 0.03], spine: [-0.05, 0, 0],
+    leftUpperArm: [0.16, -0.08, -1.18], rightUpperArm: [0.16, 0.08, 1.18],
+    leftLowerArm: [-0.32, -0.22, -0.15], rightLowerArm: [-0.32, 0.22, 0.15],
+    leftUpperLeg: [1.35, 0, -0.05], rightUpperLeg: [1.35, 0, 0.05],
+    leftLowerLeg: [-1.45, 0, 0], rightLowerLeg: [-1.45, 0, 0]
   },
   yawn: {
-    head: [-0.24, 0.04, 0.06], spine: [-0.12, 0, 0],
-    leftUpperArm: [-0.4, -0.15, -2.05], rightUpperArm: [-0.4, 0.15, 2.05],
-    leftLowerArm: [-0.85, 0.3, -0.5], rightLowerArm: [-0.85, -0.3, 0.5],
+    head: [-0.22, 0.04, 0.05], spine: [-0.1, 0, 0],
+    leftUpperArm: [-0.35, -0.15, -2.15], rightUpperArm: [-0.35, 0.15, 2.15],
+    leftLowerArm: [-0.75, 0.25, -0.45], rightLowerArm: [-0.75, -0.25, 0.45],
     leftUpperLeg: [0, 0, -0.03], rightUpperLeg: [0, 0, 0.03]
   },
   handsBack: {
-    head: [0.02, 0.06, 0.05], spine: [0.04, 0, 0],
-    leftUpperArm: [-0.28, 0.25, -1.15], rightUpperArm: [-0.28, -0.25, 1.15],
-    leftLowerArm: [-0.45, 0.55, -0.45], rightLowerArm: [-0.45, -0.55, 0.45],
+    head: [0.02, 0.06, 0.04], spine: [0.04, 0, 0],
+    leftUpperArm: [-0.34, 0.28, -1.25], rightUpperArm: [-0.34, -0.28, 1.25],
+    leftLowerArm: [-0.55, 0.65, -0.45], rightLowerArm: [-0.55, -0.65, 0.45],
     leftUpperLeg: [0, 0, -0.03], rightUpperLeg: [0, 0, 0.03]
   },
   thinking: {
     head: [0.08, -0.1, 0.08], spine: [0.02, 0, 0],
-    leftUpperArm: [0.05, -0.06, -1.18], leftLowerArm: [0, -0.22, -0.18],
-    rightUpperArm: [0.42, 0.35, 0.72], rightLowerArm: [0.85, 0.9, 1.45],
+    leftUpperArm: [0.06, -0.05, -1.22], leftLowerArm: [0, -0.22, -0.18],
+    rightUpperArm: [0.45, 0.35, 0.78], rightLowerArm: [0.85, 0.9, 1.45],
     leftUpperLeg: [0, 0, -0.03], rightUpperLeg: [0, 0, 0.03]
   },
   attention: {
     head: Z0, spine: [-0.02, 0, 0],
-    leftUpperArm: [0, 0, -1.32], rightUpperArm: [0, 0, 1.32],
-    leftLowerArm: [0, 0, -0.05], rightLowerArm: [0, 0, 0.05],
+    leftUpperArm: [0, 0, -1.36], rightUpperArm: [0, 0, 1.36],
+    leftLowerArm: [0, 0, -0.04], rightLowerArm: [0, 0, 0.04],
     leftUpperLeg: Z0, rightUpperLeg: Z0
   },
   wideStance: {
     head: [-0.03, 0, -0.03], spine: [0.03, 0, 0],
-    leftUpperArm: [0.1, -0.15, -1.02], rightUpperArm: [0.1, 0.15, 1.02],
-    leftLowerArm: [0.15, -0.35, -0.25], rightLowerArm: [0.15, 0.35, 0.25],
+    leftUpperArm: [0.08, -0.15, -1.08], rightUpperArm: [0.08, 0.15, 1.08],
+    leftLowerArm: [0.12, -0.32, -0.22], rightLowerArm: [0.12, 0.32, 0.22],
     leftUpperLeg: [0, 0.08, -0.16], rightUpperLeg: [0, -0.08, 0.16],
     leftFoot: [0, -0.08, 0.14], rightFoot: [0, 0.08, -0.14]
   }
@@ -1749,9 +1749,17 @@ function computeProceduralBoneAngles(b, r, pk, t, mmd) {
   const p = getModelPrefs();
   let [rx, ry, rz] = r;
   if (b === "spine") rx += Math.sin(t * 2) * 0.025;
-  if (pk === "relaxed" && (b === "leftUpperArm" || b === "rightUpperArm")) rz += (mmd ? (b === "leftUpperArm" ? 1 : -1) : (b === "leftUpperArm" ? -1 : 1)) * Math.sin(t * 2) * 0.035;
-  if (isSittingPoseActive() && (b === "leftLowerLeg" || b === "rightLowerLeg")) rx += Math.sin(t * 2.6 + (b === "leftLowerLeg" ? 0 : Math.PI)) * 0.09;
-  if (p.lookAtCursor && b === "head" && !isDraggingModel && pk !== "yawn") { ry += mouseNorm.x * 0.35; rx -= mouseNorm.y * 0.22; }
+  if (pk === "relaxed" && (b === "leftUpperArm" || b === "rightUpperArm")) {
+    rz += (mmd ? (b === "leftUpperArm" ? 1 : -1) : (b === "leftUpperArm" ? -1 : 1)) * Math.sin(t * 2) * 0.035;
+  }
+  if (isSittingPoseActive() && (b === "leftLowerLeg" || b === "rightLowerLeg")) {
+    const swing = Math.sin(t * 3.0 + (b === "leftLowerLeg" ? 0 : Math.PI)) * 0.18;
+    rx += mmd ? -swing : swing;
+  }
+  if (p.lookAtCursor && b === "head" && !isDraggingModel && pk !== "yawn") {
+    ry += mouseNorm.x * 0.35;
+    rx -= mouseNorm.y * 0.22;
+  }
   return [rx, ry, rz];
 }
 
@@ -1772,15 +1780,28 @@ function applyMMDPose(dt, t) {
   Object.entries(mmdBoneMap).forEach(([b, bone]) => {
     const base = mmdBaseRot[b] || Z0, rot = bones[b] || Z0;
     let [ax, ay, az] = rot;
-    if (b === "leftUpperArm") az = -az - MMD_APOSE_COMP;
-    else if (b === "rightUpperArm") az = -az + MMD_APOSE_COMP;
-    else if (b === "leftLowerArm" || b === "rightLowerArm") az = -az;
+
+    // Map VRM T-pose coordinates into MMD A-pose bone space
+    if (b === "leftUpperArm") {
+      ax = -ax;
+      az = poseKey === "tpose" ? -0.62 : (-az - 0.62);
+    } else if (b === "rightUpperArm") {
+      ax = -ax;
+      az = poseKey === "tpose" ? 0.62 : (-az + 0.62);
+    } else if (b === "leftLowerArm" || b === "rightLowerArm") {
+      ax = -ax;
+      az = -az;
+    } else if (b === "leftUpperLeg" || b === "rightUpperLeg" || b === "leftLowerLeg" || b === "rightLowerLeg") {
+      ax = -ax;
+    }
+
     const [rx, ry, rz] = computeProceduralBoneAngles(b, [ax, ay, az], poseKey, t, true);
     bone.rotation.x = THREE.MathUtils.lerp(bone.rotation.x, base.at(0) + THREE.MathUtils.clamp(rx, -2.4, 2.4), a);
     bone.rotation.y = THREE.MathUtils.lerp(bone.rotation.y, base.at(1) + THREE.MathUtils.clamp(ry, -2.2, 2.2), a);
     bone.rotation.z = THREE.MathUtils.lerp(bone.rotation.z, base.at(2) + THREE.MathUtils.clamp(rz, -2.4, 2.4), a);
   });
 }
+
 
 let lastModelFrame = 0, blinkClock = 0;
 function renderModelLoop(now) {
