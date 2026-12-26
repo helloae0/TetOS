@@ -1591,13 +1591,15 @@ document.addEventListener('click', (e) => {
         texMap[norm] = URL.createObjectURL(new Blob([buf]));
       });
     }
-    const manager = new THREE.LoadingManager();
+       const manager = new THREE.LoadingManager();
     manager.setURLModifier((url) => {
       if (url.startsWith("data:") || url === mainBlobUrl) return url;
       const clean = decodeURIComponent(url.replace(/^https:\/\/tetos-local\//, "").replace(/^blob:https?:\/\/[^/]+\//, "")).replace(/\\/g, "/").toLowerCase();
-      const base = clean.split("/").pop();
-      return texMap[clean] || texMap[base] || url;
+      const trimmedClean = clean.split("/").map((s) => s.trim()).join("/");
+      const base = trimmedClean.split("/").pop().trim();
+      return texMap[clean] || texMap[trimmedClean] || texMap[base] || url;
     });
+
 
     if (ext === "vrm") {
       const loader = new GLTFLoader(manager);
@@ -1743,6 +1745,7 @@ document.addEventListener('click', (e) => {
           <input type="file" id="mi-file" accept=".vrm,.pmx,.pmd" style="margin-top:4px;width:100%">
           <div style="margin-top:6px"><b>Or Load Model Folder (with tex/ folder)</b></div>
           <input type="file" id="mi-dir" webkitdirectory multiple style="margin-top:3px;width:100%">
+          <button class="plat-btn" id="mi-unload" style="margin-top:6px;width:100%">Unload / Clear Saved Model</button>
         </div>
 
         <div style="background:#fff;border:1px solid #777;padding:6px;display:flex;flex-direction:column;gap:5px">
@@ -1857,6 +1860,15 @@ document.addEventListener('click', (e) => {
     w.querySelector("#mi-file").onchange = (e) => handleModelFiles(e.target.files);
     w.querySelector("#mi-dir").onchange = (e) => handleModelFiles(e.target.files);
 
+    w.querySelector("#mi-unload").onclick = async () => {
+      await saveUserModel(currentUser.name, null);
+      prefs.enabled = false;
+      saveAccounts();
+      destroyModelStage();
+      w.remove();
+      openModelAdvancedWindow();
+    };
+
     w.querySelector("#mi-load-pose").onclick = () => {
       try {
         const parsed = JSON.parse(w.querySelector("#mi-pose-json").value);
@@ -1875,6 +1887,7 @@ document.addEventListener('click', (e) => {
       w.querySelector("#mi-pose-json").value = JSON.stringify({ name: "Exported Pose", bones: preset }, null, 2);
     };
   }
+
 
   const prevOpenPlugins = openPluginsWindow;
   openPluginsWindow = function() {
