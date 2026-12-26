@@ -1523,7 +1523,7 @@ function updateLightweightPhysics(dt,t){
     springBones.forEach(sb=>{
       const b=sb.bone,base=b.userData.baseRot||Z0;
       let rx=0,ry=0,rz=0;
-      if(sb.kind==="skirt"){rx=sx*(sb.isBack?-1:1);ry=sy;rz=sz*(sb.isLeft?1:(sb.isRight?-1:0));}
+      if(sb.kind==="skirt"){rx=sx*(sb.isBack?-1:1)+(isSittingPoseActive()&&sb.isFront?0.34:0);ry=sy;rz=sz*(sb.isLeft?1:(sb.isRight?-1:0));}
       if(sp){
         const w=sb.kind==="hair"?0.28:(sb.kind==="acc"?0.35:0.14);
         const tz=rz+Math.sin(t*2.4+sb.phase)*(sb.kind==="hair"?0.035:0.015)-dragVelX*w;
@@ -1781,16 +1781,15 @@ function applyMMDPose(dt, t) {
     const base = mmdBaseRot[b] || Z0, rot = bones[b] || Z0;
     let [ax, ay, az] = rot;
 
-    // Map VRM T-pose coordinates into MMD A-pose bone space
+    // MMD: negative Z = left arm down, positive Z = right arm down; resting A-pose is ~0.62 rad down
     if (b === "leftUpperArm") {
       ax = -ax;
-      az = poseKey === "tpose" ? -0.62 : (-az - 0.62);
+      az = az + 0.62;
     } else if (b === "rightUpperArm") {
       ax = -ax;
-      az = poseKey === "tpose" ? 0.62 : (-az + 0.62);
+      az = az - 0.62;
     } else if (b === "leftLowerArm" || b === "rightLowerArm") {
       ax = -ax;
-      az = -az;
     } else if (b === "leftUpperLeg" || b === "rightUpperLeg" || b === "leftLowerLeg" || b === "rightLowerLeg") {
       ax = -ax;
     }
@@ -1801,6 +1800,7 @@ function applyMMDPose(dt, t) {
     bone.rotation.z = THREE.MathUtils.lerp(bone.rotation.z, base.at(2) + THREE.MathUtils.clamp(rz, -2.4, 2.4), a);
   });
 }
+
 
 
 let lastModelFrame = 0, blinkClock = 0;
