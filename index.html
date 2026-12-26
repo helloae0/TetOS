@@ -1533,7 +1533,7 @@ document.addEventListener('click', (e) => {
     }
   });
 
-  async function mountModelFromDB() {
+    async function mountModelFromDB() {
     destroyModelStage();
     const prefs = getModelPrefs();
     if (!currentUser || !prefs.enabled) return;
@@ -1581,10 +1581,10 @@ document.addEventListener('click', (e) => {
     light.position.set(1, 2, 2);
     scene.add(light, new THREE.AmbientLight(0xffffff, 0.9));
 
-        const ext = record.fileName.split(".").pop().toLowerCase();
+    const ext = record.fileName.split(".").pop().toLowerCase();
     const mainBlobUrl = URL.createObjectURL(new Blob([record.mainBuffer]));
 
-      const texMap = {};
+    const texMap = {};
     if (record.extraFiles) {
       Object.entries(record.extraFiles).forEach(([k, buf]) => {
         const norm = k.replace(/\\/g, "/").toLowerCase();
@@ -1594,14 +1594,14 @@ document.addEventListener('click', (e) => {
     const manager = new THREE.LoadingManager();
     manager.setURLModifier((url) => {
       if (url.startsWith("data:") || url === mainBlobUrl) return url;
-      const clean = decodeURIComponent(url.replace(/^blob:https?:\/\/[^/]+\//, "")).replace(/\\/g, "/").toLowerCase();
+      const clean = decodeURIComponent(url.replace(/^https:\/\/tetos-local\//, "").replace(/^blob:https?:\/\/[^/]+\//, "")).replace(/\\/g, "/").toLowerCase();
       const base = clean.split("/").pop();
       return texMap[clean] || texMap[base] || url;
     });
 
-
     if (ext === "vrm") {
       const loader = new GLTFLoader(manager);
+      loader.setResourcePath("https://tetos-local/");
       loader.register((parser) => new VRMLoaderPlugin(parser));
       loader.load(mainBlobUrl, (gltf) => {
         const vrm = gltf.userData.vrm;
@@ -1621,7 +1621,7 @@ document.addEventListener('click', (e) => {
       });
     } else if (ext === "pmx" || ext === "pmd") {
       const mmdLoader = new MMDLoader(manager);
-      mmdLoader.setResourcePath("");
+      mmdLoader.setResourcePath("https://tetos-local/");
       mmdLoader.load(mainBlobUrl, (mesh) => {
         mesh.scale.setScalar(0.082);
         mesh.position.y = 0.15;
@@ -1632,12 +1632,12 @@ document.addEventListener('click', (e) => {
         triggerExpression(prefs.triggers.login, 3.0);
       });
     }
+  }
 
 
-  function triggerExpression(name, seconds = 2.0) {
+    function triggerExpression(name, seconds = 2.0) {
     if (!name || name === "none") return;
     activeExpr = { name, timer: seconds };
-  }
   }
 
   const POSE_PRESETS = {
@@ -1721,6 +1721,7 @@ document.addEventListener('click', (e) => {
     renderer.render(scene, camera);
   }
   requestAnimationFrame(renderModelLoop);
+
   function openModelAdvancedWindow() {
     const prefs = getModelPrefs();
     const curPx = getStagePixels();
@@ -1786,11 +1787,25 @@ document.addEventListener('click', (e) => {
     w.querySelector("#mi-fps").value = String(prefs.fps || 30);
     ["poke", "drag", "login", "idle"].forEach((k) => {
       const sel = w.querySelector(`#mi-ex-${k}`);
-      if (sel) { sel.value = prefs.triggers[k] || "none"; sel.onchange = () => { prefs.triggers[k] = sel.value; saveAccounts(); triggerExpression(sel.value, 1.5); }; }
+      if (sel) {
+        sel.value = prefs.triggers[k] || "none";
+        sel.onchange = () => {
+          prefs.triggers[k] = sel.value;
+          saveAccounts();
+          triggerExpression(sel.value, 1.5);
+        };
+      }
     });
     ["idle", "poke", "drag"].forEach((k) => {
       const sel = w.querySelector(`#mi-po-${k}`);
-      if (sel) { sel.value = prefs.poses[k] || "relaxed"; sel.onchange = () => { prefs.poses[k] = sel.value; activePoseMode = k; saveAccounts(); }; }
+      if (sel) {
+        sel.value = prefs.poses[k] || "relaxed";
+        sel.onchange = () => {
+          prefs.poses[k] = sel.value;
+          activePoseMode = k;
+          saveAccounts();
+        };
+      }
     });
 
     w.querySelector("#mi-scale").oninput = (e) => {
@@ -1804,13 +1819,22 @@ document.addEventListener('click', (e) => {
       }
       saveAccounts();
     };
-    w.querySelector("#mi-look").onchange = (e) => { prefs.lookAtCursor = e.target.checked; saveAccounts(); };
-    w.querySelector("#mi-fps").onchange = (e) => { prefs.fps = Number(e.target.value); saveAccounts(); };
+    w.querySelector("#mi-look").onchange = (e) => {
+      prefs.lookAtCursor = e.target.checked;
+      saveAccounts();
+    };
+    w.querySelector("#mi-fps").onchange = (e) => {
+      prefs.fps = Number(e.target.value);
+      saveAccounts();
+    };
 
     const handleModelFiles = async (fileList) => {
       const files = Array.from(fileList);
       const main = files.find((f) => /\.(vrm|pmx|pmd)$/i.test(f.name));
-      if (!main) { alert("No .vrm, .pmx, or .pmd file found."); return; }
+      if (!main) {
+        alert("No .vrm, .pmx, or .pmd file found.");
+        return;
+      }
 
       const mainBuffer = await main.arrayBuffer();
       const extraFiles = {};
@@ -1851,7 +1875,6 @@ document.addEventListener('click', (e) => {
       w.querySelector("#mi-pose-json").value = JSON.stringify({ name: "Exported Pose", bones: preset }, null, 2);
     };
   }
-
 
   const prevOpenPlugins = openPluginsWindow;
   openPluginsWindow = function() {
@@ -1904,5 +1927,6 @@ document.addEventListener('click', (e) => {
 </script>
 </body>
 </html>
+
 
 
