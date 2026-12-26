@@ -1584,19 +1584,21 @@ document.addEventListener('click', (e) => {
         const ext = record.fileName.split(".").pop().toLowerCase();
     const mainBlobUrl = URL.createObjectURL(new Blob([record.mainBuffer]));
 
-    const texMap = {};
+      const texMap = {};
     if (record.extraFiles) {
       Object.entries(record.extraFiles).forEach(([k, buf]) => {
-        texMap[k.toLowerCase()] = URL.createObjectURL(new Blob([buf]));
+        const norm = k.replace(/\\/g, "/").toLowerCase();
+        texMap[norm] = URL.createObjectURL(new Blob([buf]));
       });
     }
     const manager = new THREE.LoadingManager();
     manager.setURLModifier((url) => {
       if (url.startsWith("data:") || url === mainBlobUrl) return url;
-      const clean = decodeURIComponent(url.replace(/^blob:https?:\/\/[^/]+\//, "")).toLowerCase();
+      const clean = decodeURIComponent(url.replace(/^blob:https?:\/\/[^/]+\//, "")).replace(/\\/g, "/").toLowerCase();
       const base = clean.split("/").pop();
       return texMap[clean] || texMap[base] || url;
     });
+
 
     if (ext === "vrm") {
       const loader = new GLTFLoader(manager);
