@@ -1426,7 +1426,7 @@ document.addEventListener('click', (e) => {
     requestAnimationFrame(petLoop);
   };
   requestAnimationFrame(petLoop);
-    // === PLUGIN 2: MODEL IMPORT (.VRM + .PMX/.PMD) ===
+   // === PLUGIN 2: MODEL IMPORT (.VRM + .PMX/.PMD) ===
   const DB_NAME = "TetOS_Models_DB";
   const STORE_NAME = "models";
 
@@ -1504,10 +1504,10 @@ document.addEventListener('click', (e) => {
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
     obj.position.sub(center);
-    obj.position.y += size.y * 0.05;
-    const maxDim = Math.max(size.x, size.y, size.z);
     const fov = camera.fov * (Math.PI / 180);
-    const dist = (maxDim / 2) / Math.tan(fov / 2) * 1.25;
+    const distY = (size.y / 2) / Math.tan(fov / 2);
+    const distX = (size.x / 2) / (Math.tan(fov / 2) * camera.aspect);
+    const dist = Math.max(distX, distY, size.z) * 1.3;
     camera.position.set(0, 0, Math.max(1.2, dist));
     camera.lookAt(0, 0, 0);
   }
@@ -1573,13 +1573,16 @@ document.addEventListener('click', (e) => {
     }
 
     const px = getStagePixels();
+    const stageW = Math.round(px * 0.8);
+    const stageH = Math.round(px * 1.4);
+
     stageEl = document.createElement("div");
     Object.assign(stageEl.style, {
       position: "absolute",
-      width: `${px}px`,
-      height: `${px}px`,
-      left: `${prefs.posX ?? Math.max(10, desktop.clientWidth - px - 70)}px`,
-      top: `${prefs.posY ?? Math.max(10, desktop.clientHeight - px - 10)}px`,
+      width: `${stageW}px`,
+      height: `${stageH}px`,
+      left: `${prefs.posX ?? Math.max(10, desktop.clientWidth - stageW - 70)}px`,
+      top: `${prefs.posY ?? Math.max(10, desktop.clientHeight - stageH - 10)}px`,
       zIndex: "4750",
       cursor: "grab",
       userSelect: "none"
@@ -1598,11 +1601,11 @@ document.addEventListener('click', (e) => {
     desktop.appendChild(stageEl);
 
     scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(28, 1, 0.05, 100);
+    camera = new THREE.PerspectiveCamera(28, stageW / stageH, 0.05, 100);
 
     renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(px, px);
+    renderer.setSize(stageW, stageH);
     stageEl.appendChild(renderer.domElement);
 
     const light = new THREE.DirectionalLight(0xffffff, 1.8);
@@ -1615,21 +1618,26 @@ document.addEventListener('click', (e) => {
     const texMap = {};
     if (record.extraFiles) {
       Object.entries(record.extraFiles).forEach(([k, buf]) => {
-        const norm = k.replace(/\\/g, "/").toLowerCase();
+        const norm = k.replace(/\\/g, "/").toLowerCase().trim();
         texMap[norm] = URL.createObjectURL(new Blob([buf]));
       });
     }
 
+    const fallbackTex = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
     const manager = new THREE.LoadingManager();
     if (TGALoader) manager.addHandler(/\.tga$/i, new TGALoader(manager));
     manager.setURLModifier((url) => {
-      if (url.startsWith("data:") || url === mainBlobUrl) return url;
+      if (url.startsWith("data:") || url.startsWith("blob:") || url === mainBlobUrl) return url;
       const clean = decodeURIComponent(
-        url.replace(/^https:\/\/tetos-local\//, "").replace(/^blob:https?:\/\/[^/]+\//, "")
-      ).replace(/\\/g, "/").toLowerCase();
-      const trimmedClean = clean.split("/").map((s) => s.trim()).join("/");
-      const base = trimmedClean.split("/").pop().trim();
-      return texMap[clean] || texMap[trimmedClean] || texMap[base] || url;
+        url.replace(/^https?:\/\/tetos-local\//i, "")
+      ).replace(/\\/g, "/").toLowerCase().trim();
+      const parts = clean.split("/").map((s) => s.trim()).filter(Boolean);
+      const joined = parts.join("/");
+      const base = parts[parts.length - 1] || "";
+      const hit = texMap[joined] || texMap[base];
+      if (hit) return hit;
+      if (url.includes("tetos-local")) return fallbackTex;
+      return url;
     });
 
     if (ext === "vrm") {
@@ -1858,11 +1866,15 @@ document.addEventListener('click', (e) => {
     w.querySelector("#mi-scale").oninput = (e) => {
       prefs.stagePx = Number(e.target.value);
       const px = getStagePixels();
+      const stageW = Math.round(px * 0.8);
+      const stageH = Math.round(px * 1.4);
       w.querySelector("#mi-sc-lbl").textContent = `${px}px`;
-      if (stageEl && renderer) {
-        stageEl.style.width = `${px}px`;
-        stageEl.style.height = `${px}px`;
-        renderer.setSize(px, px);
+      if (stageEl && renderer && camera) {
+        stageEl.style.width = `${stageW}px`;
+        stageEl.style.height = `${stageH}px`;
+        camera.aspect = stageW / stageH;
+        camera.updateProjectionMatrix();
+        renderer.setSize(stageW, stageH);
       }
       saveAccounts();
     };
@@ -1887,10 +1899,10 @@ document.addEventListener('click', (e) => {
       const extraFiles = {};
       for (const f of files) {
         if (f !== main) {
-          const rel = (f.webkitRelativePath || f.name).replace(/^[^/]+\//, "");
+          const rel = (f.webkitRelativePath || f.name).replace(/^[^/]+\//, "").replace(/\\/g, "/").toLowerCase().trim();
           const buf = await f.arrayBuffer();
           extraFiles[rel] = buf;
-          extraFiles[f.name] = buf;
+          extraFiles[f.name.toLowerCase().trim()] = buf;
         }
       }
       await saveUserModel(currentUser.name, { fileName: main.name, mainBuffer, extraFiles });
