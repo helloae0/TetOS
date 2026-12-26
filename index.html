@@ -2055,7 +2055,35 @@ openModelAdvancedWindow = function() {
     navigator.clipboard?.writeText(codeSnippet).catch(() => {});
   };
 };
+
+const DEFAULT_TETO_URL = "./TetoVoicePeak/KasaneTetoVoicepeak.pmx";
+
+async function ensureDefaultTetoLoaded() {
+  if (typeof modelRoot !== "undefined" && modelRoot) return;
+  try {
+    const saved = typeof loadSavedModelRecord === "function" ? await loadSavedModelRecord() : null;
+    if (saved) return;
+    if (typeof loadMMDFromUrl === "function") {
+      await loadMMDFromUrl(DEFAULT_TETO_URL, "KasaneTetoVoicepeak.pmx");
+    } else if (typeof loadModelFromUrl === "function") {
+      await loadModelFromUrl(DEFAULT_TETO_URL, "KasaneTetoVoicepeak.pmx");
+    }
+  } catch (e) {
+    console.warn("Default Voicepeak Teto auto-load skipped:", e);
+  }
+}
+
+setTimeout(() => {
+  const prefs = typeof getModelPrefs === "function" ? getModelPrefs() : null;
+  if (prefs && prefs.enabled) ensureDefaultTetoLoaded();
+}, 600);
+document.addEventListener("change", (e) => {
+  if (e.target && e.target.id === "mi-enabled-chk" && e.target.checked) {
+    setTimeout(ensureDefaultTetoLoaded, 150);
+  }
+});
 })();
+
 </script>
 </body>
 </html>
