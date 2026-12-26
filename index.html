@@ -1431,7 +1431,7 @@ document.addEventListener('click', (e) => {
     requestAnimationFrame(petLoop);
   };
   requestAnimationFrame(petLoop);
-    // === PLUGIN 2: MODEL IMPORT (.VRM + .PMX/.PMD) ===
+   // === PLUGIN 2: MODEL IMPORT (.VRM + .PMX/.PMD) ===
   const DB_NAME = "TetOS_Models_DB";
   const STORE_NAME = "models";
 
@@ -1470,61 +1470,46 @@ document.addEventListener('click', (e) => {
         stagePx: 240,
         fps: 30,
         lookAtCursor: true,
+        springPhysics: true,
         posX: null,
         posY: null,
+        skirtOffset: [-0.22, 0, 0.08],
         triggers: { idle: "none", poke: "happy", drag: "surprised", login: "happy" },
         poses: { idle: "relaxed", poke: "wave", drag: "dangle" },
-        customBones: { head: [0, 0, 0], spine: [0, 0, 0], leftUpperArm: [0, 0, 1.15], rightUpperArm: [0, 0, -1.15], leftLowerArm: [0, 0, 0], rightLowerArm: [0, 0, 0] },
+        customBones: {
+          head: [0.04, 0, 0.04],
+          spine: [0.02, 0, 0],
+          leftUpperArm: [0.06, 0.08, 1.18],
+          rightUpperArm: [0.06, -0.08, -1.18],
+          leftLowerArm: [0, 0.22, 0.18],
+          rightLowerArm: [0, -0.22, -0.18]
+        },
         importedPoseData: null
       };
     }
+    if (!currentUser.modelPrefs.skirtOffset) currentUser.modelPrefs.skirtOffset = [-0.22, 0, 0.08];
+    if (currentUser.modelPrefs.springPhysics === undefined) currentUser.modelPrefs.springPhysics = true;
     return currentUser.modelPrefs;
   }
 
   let stageEl = null, renderer = null, scene = null, camera = null;
-  let activeVRM = null, activeMMD = null, mmdHelper = null, mmdBoneMap = {}, mmdBaseRot = {}, modelType = null, mmdBaseY = 0;
-  let modelAspect = 0.62;
+  let activeVRM = null, activeMMD = null, mmdBoneMap = {}, mmdBaseRot = {}, springBones = [], modelType = null, mmdBaseY = 0;
+  let modelAspect = 0.55;
   let availableExpressions = [];
   let activeExpr = { name: "none", timer: 0 };
   let activePoseMode = "idle";
   let isDraggingModel = false, dragOffX = 0, dragOffY = 0, dragMoved = false;
+  let lastStageX = 0, lastStageY = 0, dragVelX = 0, dragVelY = 0;
   let mouseNorm = { x: 0, y: 0 };
-  let THREE = null, GLTFLoader = null, VRMLoaderPlugin = null, VRMUtils = null, MMDLoader = null, MMDAnimationHelper = null, TGALoader = null;
-  let ammoReady = false;
-
-  async function waitForAmmo(timeoutMs = 4000) {
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-      if (ammoReady) return true;
-      if (window.Ammo && typeof window.Ammo === "object") {
-        ammoReady = true;
-        return true;
-      }
-      if (typeof window.Ammo === "function") {
-        try {
-          window.Ammo = await window.Ammo();
-          ammoReady = true;
-          return true;
-        } catch (e) {
-          console.warn("Ammo init failed:", e);
-          return false;
-        }
-      }
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    return false;
-  }
+  let THREE = null, GLTFLoader = null, VRMLoaderPlugin = null, VRMUtils = null, MMDLoader = null, TGALoader = null;
 
   async function ensure3DEngines() {
-    if (!THREE) {
-      THREE = await import("three");
-      ({ GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js"));
-      ({ VRMLoaderPlugin, VRMUtils } = await import("@pixiv/three-vrm"));
-      ({ MMDLoader } = await import("three/addons/loaders/MMDLoader.js"));
-      ({ MMDAnimationHelper } = await import("three/addons/animation/MMDAnimationHelper.js"));
-      ({ TGALoader } = await import("three/addons/loaders/TGALoader.js"));
-    }
-    await waitForAmmo(4000);
+    if (THREE) return;
+    THREE = await import("three");
+    ({ GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js"));
+    ({ VRMLoaderPlugin, VRMUtils } = await import("@pixiv/three-vrm"));
+    ({ MMDLoader } = await import("three/addons/loaders/MMDLoader.js"));
+    ({ TGALoader } = await import("three/addons/loaders/TGALoader.js"));
   }
 
   function getStagePixels() {
@@ -1534,7 +1519,7 @@ document.addEventListener('click', (e) => {
   function applyStageSize(px) {
     if (!stageEl || !renderer || !camera) return;
     const stageH = Math.round(px * 1.45);
-    const stageW = Math.max(90, Math.round(stageH * modelAspect));
+    const stageW = Math.max(95, Math.round(stageH * modelAspect));
     stageEl.style.width = `${stageW}px`;
     stageEl.style.height = `${stageH}px`;
     camera.aspect = stageW / stageH;
@@ -1548,17 +1533,17 @@ document.addEventListener('click', (e) => {
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
 
-    modelAspect = Math.max(0.38, Math.min(1.15, (size.x * 1.12) / (size.y * 1.06)));
+    modelAspect = Math.max(0.45, Math.min(0.95, (size.x * 0.95) / (size.y * 1.05)));
     applyStageSize(getStagePixels());
 
     obj.position.x -= center.x;
     obj.position.z -= center.z;
     obj.position.y -= box.min.y;
 
-    const paddedH = size.y * 1.06;
+    const paddedH = size.y * 1.05;
     const fov = camera.fov * (Math.PI / 180);
     const distY = (paddedH / 2) / Math.tan(fov / 2);
-    const distX = ((size.x * 1.12) / 2) / (Math.tan(fov / 2) * camera.aspect);
+    const distX = ((size.x * 0.95) / 2) / (Math.tan(fov / 2) * camera.aspect);
     const dist = Math.max(distX, distY) + size.z * 0.5;
 
     camera.position.set(0, paddedH / 2, Math.max(1.2, dist));
@@ -1566,12 +1551,9 @@ document.addEventListener('click', (e) => {
   }
 
   function destroyModelStage() {
-    if (mmdHelper && activeMMD) {
-      try { mmdHelper.remove(activeMMD); } catch (_) {}
-    }
-    mmdHelper = null;
     mmdBoneMap = {};
     mmdBaseRot = {};
+    springBones = [];
     if (renderer) {
       renderer.dispose();
       renderer = null;
@@ -1594,6 +1576,10 @@ document.addEventListener('click', (e) => {
     const r = desktop.getBoundingClientRect();
     const nx = Math.max(0, Math.min(desktop.clientWidth - stageEl.offsetWidth, (e.clientX - r.left) - dragOffX));
     const ny = Math.max(0, Math.min(desktop.clientHeight - stageEl.offsetHeight, (e.clientY - r.top) - dragOffY));
+    dragVelX += (nx - lastStageX) * 0.045;
+    dragVelY += (ny - lastStageY) * 0.045;
+    lastStageX = nx;
+    lastStageY = ny;
     stageEl.style.left = `${nx}px`;
     stageEl.style.top = `${ny}px`;
   });
@@ -1607,8 +1593,11 @@ document.addEventListener('click', (e) => {
     p.posY = stageEl.offsetTop;
     saveAccounts();
     activeExpr.timer = 0.2;
+    // Little landing bounce impulse when dropped!
+    dragVelY += 0.65;
     if (!dragMoved) {
       activePoseMode = "poke";
+      dragVelX += (Math.random() > 0.5 ? 0.8 : -0.8);
       triggerExpression(p.triggers.poke, 2.0);
       setTimeout(() => { if (!isDraggingModel) activePoseMode = "idle"; }, 2000);
     } else {
@@ -1616,7 +1605,6 @@ document.addEventListener('click', (e) => {
     }
   });
 
-  // Map standard English bone keys to Japanese MMD bone names
   const MMD_BONE_ALIASES = {
     head: ["頭"],
     neck: ["首"],
@@ -1634,7 +1622,9 @@ document.addEventListener('click', (e) => {
   function setupMMDBones(mesh) {
     mmdBoneMap = {};
     mmdBaseRot = {};
+    springBones = [];
     const bones = mesh.skeleton?.bones || [];
+
     Object.entries(MMD_BONE_ALIASES).forEach(([key, names]) => {
       const found = bones.find((b) => names.includes(b.name));
       if (found) {
@@ -1642,13 +1632,91 @@ document.addEventListener('click', (e) => {
         mmdBaseRot[key] = [found.rotation.x, found.rotation.y, found.rotation.z];
       }
     });
-    // Fallback if Ammo physics isn't available: flare front skirt bones slightly so legs don't poke through
-    if (!ammoReady) {
-      bones.forEach((b) => {
-        if (b.name.includes("スカート") && (b.name.includes("前") || b.name.includes("F"))) {
-          b.rotation.x -= 0.16;
+
+    // Collect hair/twin-drill, skirt, and ribbon/tie bones for lightweight spring-damper physics
+    bones.forEach((b) => {
+      const n = b.name;
+      const isSkirt = n.includes("スカート");
+      const isHair = n.includes("髪") || n.includes("ツイン") || n.includes("ドリル") || n.includes("もみあげ") || n.includes("前髪");
+      const isAccessory = n.includes("ネクタイ") || n.includes("リボン") || n.includes("袖") || n.includes("ベルト");
+
+      if (isSkirt || isHair || isAccessory) {
+        b.userData.baseRot = [b.rotation.x, b.rotation.y, b.rotation.z];
+        springBones.push({
+          bone: b,
+          kind: isSkirt ? "skirt" : (isHair ? "hair" : "acc"),
+          isBack: n.includes("後") || n.includes("B"),
+          isFront: n.includes("前") || n.includes("F"),
+          isLeft: n.includes("左") || n.includes("L"),
+          isRight: n.includes("右") || n.includes("R"),
+          angX: 0, velX: 0,
+          angZ: 0, velZ: 0,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+    });
+  }
+
+  function updateLightweightPhysics(dt, t) {
+    const prefs = getModelPrefs();
+    const [sx, sy, sz] = prefs.skirtOffset || [-0.22, 0, 0.08];
+    const useSpring = prefs.springPhysics !== false;
+
+    // Decay drag velocity smoothly
+    dragVelX = THREE.MathUtils.clamp(dragVelX * Math.pow(0.04, dt), -2.5, 2.5);
+    dragVelY = THREE.MathUtils.clamp(dragVelY * Math.pow(0.04, dt), -2.5, 2.5);
+
+    if (modelType === "mmd" && springBones.length) {
+      const stiffness = 95;
+      const damping = 8.5;
+
+      springBones.forEach((sb) => {
+        const b = sb.bone;
+        const base = b.userData.baseRot || [0, 0, 0];
+
+        // Target rest angle (skirt keeps its 3-axis anti-clip flare!)
+        let restX = 0, restY = 0, restZ = 0;
+        if (sb.kind === "skirt") {
+          const dirX = sb.isBack ? -1 : 1;
+          const dirZ = sb.isLeft ? 1 : (sb.isRight ? -1 : 0);
+          restX = sx * dirX;
+          restY = sy;
+          restZ = sz * dirZ;
         }
+
+        if (useSpring) {
+          // Subtle ambient breeze + drag inertia
+          const breezeZ = Math.sin(t * 2.4 + sb.phase) * (sb.kind === "hair" ? 0.035 : 0.015);
+          const breezeX = Math.cos(t * 1.9 + sb.phase) * 0.015;
+          const weight = sb.kind === "hair" ? 0.28 : (sb.kind === "acc" ? 0.35 : 0.14);
+
+          const targetZ = restZ + breezeZ - dragVelX * weight;
+          const targetX = restX + breezeX + dragVelY * weight * (sb.isBack ? -1 : 1);
+
+          const forceX = (targetX - sb.angX) * stiffness;
+          const forceZ = (targetZ - sb.angZ) * stiffness;
+          sb.velX = (sb.velX + forceX * dt) * Math.exp(-damping * dt);
+          sb.velZ = (sb.velZ + forceZ * dt) * Math.exp(-damping * dt);
+          sb.angX += sb.velX * dt;
+          sb.angZ += sb.velZ * dt;
+
+          // Prevent front skirt from swinging inward into thighs
+          if (sb.kind === "skirt" && sb.isFront) {
+            sb.angX = Math.min(sb.angX, restX + 0.04);
+          }
+        } else {
+          sb.angX = restX;
+          sb.angZ = restZ;
+        }
+
+        b.rotation.x = base[0] + sb.angX;
+        b.rotation.y = base[1] + restY;
+        b.rotation.z = base[2] + sb.angZ;
       });
+    } else if (modelType === "vrm" && activeVRM?.springBoneManager) {
+      // VRM models have built-in lightweight SpringBones! Feed drag inertia via root tilt
+      activeVRM.scene.rotation.z = THREE.MathUtils.lerp(activeVRM.scene.rotation.z, -dragVelX * 0.08, dt * 10);
+      activeVRM.scene.rotation.x = THREE.MathUtils.lerp(activeVRM.scene.rotation.x, dragVelY * 0.06, dt * 10);
     }
   }
 
@@ -1686,6 +1754,8 @@ document.addEventListener('click', (e) => {
       e.stopPropagation();
       isDraggingModel = true;
       dragMoved = false;
+      lastStageX = stageEl.offsetLeft;
+      lastStageY = stageEl.offsetTop;
       stageEl.style.cursor = "grabbing";
       activePoseMode = "drag";
       triggerExpression(getModelPrefs().triggers.drag, 999);
@@ -1792,16 +1862,6 @@ document.addEventListener('click', (e) => {
           modelType = "mmd";
           setupMMDBones(mesh);
 
-          if (ammoReady && MMDAnimationHelper) {
-            try {
-              mmdHelper = new MMDAnimationHelper({ afterglow: 0 });
-              mmdHelper.add(mesh, { physics: true, warmup: 60 });
-            } catch (physErr) {
-              console.warn("MMD Physics fallback:", physErr);
-              mmdHelper = null;
-            }
-          }
-
           availableExpressions = Object.keys(mesh.morphTargetDictionary || {});
           triggerExpression(prefs.triggers.login, 3.0);
           activePoseMode = "idle";
@@ -1817,15 +1877,50 @@ document.addEventListener('click', (e) => {
     activeExpr = { name, timer: seconds };
   }
 
-  // Unified Prebuilt Poses (automatically work on both VRM and MMD!)
   const POSE_PRESETS = {
     tpose:    {},
-    relaxed:  { leftUpperArm: [0, 0, 0.55], rightUpperArm: [0, 0, -0.55], leftLowerArm: [0, 0, 0.12], rightLowerArm: [0, 0, -0.12] },
-    wave:     { leftUpperArm: [0, 0, 0.55], rightUpperArm: [0, 0, -2.15], rightLowerArm: [0, 0, -0.45], head: [0, 0, 0.12] },
-    cheer:    { leftUpperArm: [0, 0, 2.25], rightUpperArm: [0, 0, -2.25], leftLowerArm: [0, 0, 0.35], rightLowerArm: [0, 0, -0.35], head: [-0.08, 0, 0] },
-    shy:      { leftUpperArm: [0.25, 0.3, 0.65], rightUpperArm: [0.25, -0.3, -0.65], leftLowerArm: [-0.7, 0.4, 0.4], rightLowerArm: [-0.7, -0.4, -0.4], head: [0.15, 0.12, 0.08] },
-    dangle:   { leftUpperArm: [0, 0, 2.4], rightUpperArm: [0, 0, -2.4], spine: [0.12, 0, 0], head: [-0.2, 0, 0] },
-    facepalm: { leftUpperArm: [0, 0, 0.55], rightUpperArm: [-0.8, 0.4, -1.9], rightLowerArm: [-1.4, 0, -0.3], head: [0.28, 0, 0] }
+    relaxed:  {
+      head: [0.03, 0, 0.04],
+      spine: [0.02, 0, 0],
+      leftUpperArm: [0.06, 0.08, 1.18],
+      rightUpperArm: [0.06, -0.08, -1.18],
+      leftLowerArm: [0, 0.22, 0.18],
+      rightLowerArm: [0, -0.22, -0.18]
+    },
+    wave:     {
+      head: [-0.04, 0, 0.12],
+      leftUpperArm: [0.06, 0.08, 1.18],
+      leftLowerArm: [0, 0.22, 0.18],
+      rightUpperArm: [0, 0, -2.35],
+      rightLowerArm: [0, 0, -0.45]
+    },
+    cheer:    {
+      head: [-0.08, 0, 0],
+      leftUpperArm: [0, 0, 2.35],
+      rightUpperArm: [0, 0, -2.35],
+      leftLowerArm: [0, 0, 0.35],
+      rightLowerArm: [0, 0, -0.35]
+    },
+    shy:      {
+      head: [0.16, 0.12, 0.08],
+      leftUpperArm: [0.35, 0.35, 0.95],
+      rightUpperArm: [0.35, -0.35, -0.95],
+      leftLowerArm: [-0.75, 0.45, 0.4],
+      rightLowerArm: [-0.75, -0.45, -0.4]
+    },
+    dangle:   {
+      spine: [0.12, 0, 0],
+      head: [-0.2, 0, 0],
+      leftUpperArm: [0, 0, 2.5],
+      rightUpperArm: [0, 0, -2.5]
+    },
+    facepalm: {
+      head: [0.28, 0, 0],
+      leftUpperArm: [0.06, 0.08, 1.18],
+      leftLowerArm: [0, 0.22, 0.18],
+      rightUpperArm: [-0.8, 0.4, -1.9],
+      rightLowerArm: [-1.4, 0, -0.3]
+    }
   };
 
   function getActiveTargetBones() {
@@ -1847,7 +1942,10 @@ document.addEventListener('click', (e) => {
       const rot = targetBones[bName] || [0, 0, 0];
       let rx = rot[0], ry = rot[1], rz = rot[2];
 
-      if (bName === "spine") rx += Math.sin(t * 2.2) * 0.03;
+      if (bName === "spine") rx += Math.sin(t * 2.0) * 0.025;
+      if (poseKey === "relaxed" && (bName === "leftUpperArm" || bName === "rightUpperArm")) {
+        rz += (bName === "leftUpperArm" ? 1 : -1) * Math.sin(t * 2.0) * 0.035;
+      }
       if (poseKey === "wave" && bName === "rightLowerArm") rz += Math.sin(t * 6) * 0.25;
       if (prefs.lookAtCursor && bName === "head" && !isDraggingModel) {
         ry += mouseNorm.x * 0.35;
@@ -1867,16 +1965,19 @@ document.addEventListener('click', (e) => {
     Object.entries(mmdBoneMap).forEach(([bName, bone]) => {
       const base = mmdBaseRot[bName] || [0, 0, 0];
       const rot = targetBones[bName] || [0, 0, 0];
-      // MMD arms start in an A-pose (~35 deg down), so subtract base arm angle when posing arms
       let ax = rot[0], ay = rot[1], az = rot[2];
-      if (bName === "leftUpperArm") az = Math.max(0, az - 0.55);
-      if (bName === "rightUpperArm") az = Math.min(0, az + 0.55);
+
+      if (bName === "leftUpperArm" && az > 0.4) az = Math.max(0.15, az - 0.42);
+      if (bName === "rightUpperArm" && az < -0.4) az = Math.min(-0.15, az + 0.42);
 
       let rx = base[0] + ax;
       let ry = base[1] + ay;
       let rz = base[2] + az;
 
-      if (bName === "spine") rx += Math.sin(t * 2.2) * 0.03;
+      if (bName === "spine") rx += Math.sin(t * 2.0) * 0.025;
+      if (poseKey === "relaxed" && (bName === "leftUpperArm" || bName === "rightUpperArm")) {
+        rz += (bName === "leftUpperArm" ? 1 : -1) * Math.sin(t * 2.0) * 0.035;
+      }
       if (poseKey === "wave" && bName === "rightLowerArm") rz += Math.sin(t * 6) * 0.25;
       if (prefs.lookAtCursor && bName === "head" && !isDraggingModel) {
         ry += mouseNorm.x * 0.38;
@@ -1908,6 +2009,7 @@ document.addEventListener('click', (e) => {
 
     if (modelType === "vrm" && activeVRM) {
       applyVRMPose(activeVRM, dt, t);
+      updateLightweightPhysics(dt, t);
 
       blinkClock += dt;
       const blinkVal = (blinkClock % 4.2) < 0.14 ? 1.0 : 0.0;
@@ -1921,10 +2023,8 @@ document.addEventListener('click', (e) => {
       activeVRM.update(dt);
     } else if (modelType === "mmd" && activeMMD) {
       applyMMDPose(dt, t);
-      activeMMD.position.y = mmdBaseY + Math.max(0, Math.sin(t * 2.2) * 0.015);
-      if (mmdHelper) {
-        mmdHelper.update(dt);
-      }
+      updateLightweightPhysics(dt, t);
+      activeMMD.position.y = mmdBaseY + Math.max(0, Math.sin(t * 2.0) * 0.012);
       if (activeMMD.morphTargetDictionary && activeMMD.morphTargetInfluences) {
         availableExpressions.forEach((expr) => {
           const idx = activeMMD.morphTargetDictionary[expr];
@@ -1941,15 +2041,17 @@ document.addEventListener('click', (e) => {
   function openModelAdvancedWindow() {
     const prefs = getModelPrefs();
     const curPx = getStagePixels();
+    const [sx, sy, sz] = prefs.skirtOffset || [-0.22, 0, 0.08];
     const exprOpts = ["none", ...availableExpressions].map((e) => `<option value="${e}">${e}</option>`).join("");
     const poseOpts = `
-      <option value="relaxed">Relaxed Idle</option>
+      <option value="relaxed">Relaxed Idle (Natural)</option>
       <option value="wave">Wave</option>
       <option value="cheer">Cheer (Both Hands)</option>
       <option value="shy">Shy / Cute</option>
       <option value="dangle">Dangle</option>
       <option value="facepalm">Facepalm</option>
       <option value="tpose">Default / T-Pose</option>
+      <option value="custom">Custom 3-Axis Pose</option>
       <option value="imported">Advanced+ Imported Pose</option>
     `;
 
@@ -1964,18 +2066,35 @@ document.addEventListener('click', (e) => {
         </div>
 
         <div style="background:#fff;border:1px solid #777;padding:6px;display:flex;flex-direction:column;gap:5px">
-          <b>2. Size & Performance</b>
+          <b>2. Size & Physics</b>
           <label>Size: <b id="mi-sc-lbl">${curPx}px</b>
             <input type="range" id="mi-scale" min="150" max="350" step="10" value="${curPx}" style="width:100%">
           </label>
           <div style="display:flex;justify-content:space-between;align-items:center">
-            <label><input type="checkbox" id="mi-look" ${prefs.lookAtCursor ? "checked" : ""}> Look at Cursor</label>
+            <label><input type="checkbox" id="mi-look" ${prefs.lookAtCursor ? "checked" : ""}> Look Cursor</label>
+            <label><input type="checkbox" id="mi-phys" ${prefs.springPhysics !== false ? "checked" : ""}> Hair/Skirt Bounce</label>
             <label>FPS: <select id="mi-fps"><option value="30">30</option><option value="60">60</option></select></label>
           </div>
         </div>
 
         <div style="background:#fff;border:1px solid #777;padding:6px;display:flex;flex-direction:column;gap:4px">
-          <b>3. Expression Triggers</b> ${availableExpressions.length ? "" : "<span style='color:#777'>(Load model to list)</span>"}
+          <b>3. Skirt 3-Axis Flare (Anti-Clip)</b>
+          <label style="display:flex;justify-content:space-between;align-items:center">
+            <span>X (Front/Back): <b id="mi-skx-v">${sx.toFixed(2)}</b></span>
+            <input type="range" id="mi-skx" min="-0.6" max="0.4" step="0.02" value="${sx}" style="width:140px">
+          </label>
+          <label style="display:flex;justify-content:space-between;align-items:center">
+            <span>Y (Twist): <b id="mi-sky-v">${sy.toFixed(2)}</b></span>
+            <input type="range" id="mi-sky" min="-0.5" max="0.5" step="0.02" value="${sy}" style="width:140px">
+          </label>
+          <label style="display:flex;justify-content:space-between;align-items:center">
+            <span>Z (Side Flare): <b id="mi-skz-v">${sz.toFixed(2)}</b></span>
+            <input type="range" id="mi-skz" min="-0.4" max="0.5" step="0.02" value="${sz}" style="width:140px">
+          </label>
+        </div>
+
+        <div style="background:#fff;border:1px solid #777;padding:6px;display:flex;flex-direction:column;gap:4px">
+          <b>4. Expression Triggers</b> ${availableExpressions.length ? "" : "<span style='color:#777'>(Load model to list)</span>"}
           <label style="display:flex;justify-content:space-between">When Poke: <select id="mi-ex-poke">${exprOpts}</select></label>
           <label style="display:flex;justify-content:space-between">When Drag: <select id="mi-ex-drag">${exprOpts}</select></label>
           <label style="display:flex;justify-content:space-between">On Login: <select id="mi-ex-login">${exprOpts}</select></label>
@@ -1983,16 +2102,29 @@ document.addEventListener('click', (e) => {
         </div>
 
         <div style="background:#fff;border:1px solid #777;padding:6px;display:flex;flex-direction:column;gap:4px">
-          <b>4. Pose Triggers (VRM & MMD)</b>
+          <b>5. Pose Triggers (VRM & MMD)</b>
           <label style="display:flex;justify-content:space-between">Idle Pose: <select id="mi-po-idle">${poseOpts}</select></label>
           <label style="display:flex;justify-content:space-between">When Poke: <select id="mi-po-poke">${poseOpts}</select></label>
           <label style="display:flex;justify-content:space-between">When Drag: <select id="mi-po-drag">${poseOpts}</select></label>
         </div>
 
         <details style="background:#eee;border:1px solid #777;padding:6px">
-          <summary style="font-weight:bold;cursor:pointer">Advanced+ Pose Data (JSON Import / Export)</summary>
+          <summary style="font-weight:bold;cursor:pointer">Custom 3-Axis Bone Poser & JSON</summary>
           <div style="margin-top:6px;display:flex;flex-direction:column;gap:5px">
-            <textarea id="mi-pose-json" rows="4" placeholder='{"name":"Victory","bones":{"rightUpperArm":[0,0,-2.4],"head":[0,0,0.1]}}' style="width:100%;font-family:monospace;font-size:10px">${prefs.importedPoseData ? JSON.stringify(prefs.importedPoseData) : ""}</textarea>
+            <label style="display:flex;justify-content:space-between">Bone:
+              <select id="mi-bone-sel">
+                <option value="leftUpperArm">Left Upper Arm</option>
+                <option value="rightUpperArm">Right Upper Arm</option>
+                <option value="leftLowerArm">Left Elbow</option>
+                <option value="rightLowerArm">Right Elbow</option>
+                <option value="head">Head</option>
+                <option value="spine">Spine</option>
+              </select>
+            </label>
+            <label style="display:flex;justify-content:space-between">X: <input type="range" id="mi-bx" min="-2.8" max="2.8" step="0.05" value="0" style="width:170px"></label>
+            <label style="display:flex;justify-content:space-between">Y: <input type="range" id="mi-by" min="-2.8" max="2.8" step="0.05" value="0" style="width:170px"></label>
+            <label style="display:flex;justify-content:space-between">Z: <input type="range" id="mi-bz" min="-2.8" max="2.8" step="0.05" value="0" style="width:170px"></label>
+            <textarea id="mi-pose-json" rows="3" placeholder='{"name":"Victory","bones":{"rightUpperArm":[0,0,-2.4],"head":[0,0,0.1]}}' style="width:100%;font-family:monospace;font-size:10px">${prefs.importedPoseData ? JSON.stringify(prefs.importedPoseData) : ""}</textarea>
             <div style="display:flex;gap:4px">
               <button class="plat-btn" id="mi-load-pose" style="flex:1">Load Pose JSON</button>
               <button class="plat-btn" id="mi-export-pose" style="flex:1">Export Current</button>
@@ -2000,9 +2132,40 @@ document.addEventListener('click', (e) => {
           </div>
         </details>
       </div>
-    `, 330);
+    `, 335);
 
     w.querySelector("#mi-fps").value = String(prefs.fps || 30);
+
+    ["skx", "sky", "skz"].forEach((id, idx) => {
+      const inp = w.querySelector(`#mi-${id}`);
+      const lbl = w.querySelector(`#mi-${id}-v`);
+      inp.oninput = () => {
+        const val = Number(inp.value);
+        lbl.textContent = val.toFixed(2);
+        prefs.skirtOffset[idx] = val;
+        saveAccounts();
+      };
+    });
+
+    const boneSel = w.querySelector("#mi-bone-sel");
+    const bx = w.querySelector("#mi-bx"), by = w.querySelector("#mi-by"), bz = w.querySelector("#mi-bz");
+    const syncBoneSliders = () => {
+      const arr = prefs.customBones[boneSel.value] || [0, 0, 0];
+      bx.value = arr[0]; by.value = arr[1]; bz.value = arr[2];
+    };
+    syncBoneSliders();
+    boneSel.onchange = syncBoneSliders;
+    [bx, by, bz].forEach((sl, idx) => {
+      sl.oninput = () => {
+        if (!prefs.customBones[boneSel.value]) prefs.customBones[boneSel.value] = [0, 0, 0];
+        prefs.customBones[boneSel.value][idx] = Number(sl.value);
+        prefs.poses.idle = "custom";
+        w.querySelector("#mi-po-idle").value = "custom";
+        activePoseMode = "idle";
+        saveAccounts();
+      };
+    });
+
     ["poke", "drag", "login", "idle"].forEach((k) => {
       const sel = w.querySelector(`#mi-ex-${k}`);
       if (sel) {
@@ -2035,6 +2198,10 @@ document.addEventListener('click', (e) => {
     };
     w.querySelector("#mi-look").onchange = (e) => {
       prefs.lookAtCursor = e.target.checked;
+      saveAccounts();
+    };
+    w.querySelector("#mi-phys").onchange = (e) => {
+      prefs.springPhysics = e.target.checked;
       saveAccounts();
     };
     w.querySelector("#mi-fps").onchange = (e) => {
@@ -2095,7 +2262,7 @@ document.addEventListener('click', (e) => {
       }
     };
     w.querySelector("#mi-export-pose").onclick = () => {
-      const preset = POSE_PRESETS[prefs.poses.idle] || prefs.customBones;
+      const preset = prefs.poses.idle === "custom" ? prefs.customBones : (POSE_PRESETS[prefs.poses.idle] || prefs.customBones);
       w.querySelector("#mi-pose-json").value = JSON.stringify({ name: "Exported Pose", bones: preset }, null, 2);
     };
   }
