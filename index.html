@@ -1528,15 +1528,13 @@ function updateLightweightPhysics(dt, t) {
     springBones.forEach((sb) => {
       const b = sb.bone, base = b.userData.baseRot || Z0;
       let rx = 0, ry = 0, rz = 0;
-
       if (sb.kind === "skirt") {
         // Static anti-clip skirt shaping (no skirt spring physics)
         if (sit) {
-          rx = sb.isBack ? -0.46 : 1.22;
-          ry = sy;
           const sideSign = sb.isLeft ? 1 : (sb.isRight ? -1 : 0);
-          // Pull back/side skirt panels inward so the back matches the sleek front width
-          rz = sb.isBack ? (-0.14 * sideSign) : (0.02 * sideSign);
+          rx = sb.isFront ? 0.98 : -0.42;
+          ry = sy;
+          rz = sb.isFront ? (0.02 * sideSign) : (-0.14 * sideSign);
         } else {
           rx = sx * (sb.isBack ? -1 : 1);
           ry = sy;
@@ -1544,6 +1542,7 @@ function updateLightweightPhysics(dt, t) {
         }
         sb.angX = rx;
         sb.angZ = rz;
+
       } else if (sp) {
         // Boosted hair & accessory spring physics
         const w = sb.kind === "hair" ? 0.55 : 0.45;
@@ -1708,12 +1707,13 @@ const POSE_PRESETS = {
     leftUpperLeg: [0, 0, -0.03], rightUpperLeg: [0, 0, 0.03]
   },
     sit: {
-    head: [0.05, 0, 0.03], spine: [-0.08, 0, 0], hips: [0.08, 0.001, 0.001],
+    head: [0.05, 0, 0.03], spine: [0.06, 0, 0],
     leftUpperArm: [0.16, -0.08, -1.18], rightUpperArm: [0.16, 0.08, 1.18],
     leftLowerArm: [-0.32, -0.22, -0.15], rightLowerArm: [-0.32, 0.22, 0.15],
     leftUpperLeg: [1.35, 0, -0.05], rightUpperLeg: [1.35, 0, 0.05],
     leftLowerLeg: [-1.45, 0, 0], rightLowerLeg: [-1.45, 0, 0]
   },
+
 
   yawn: {
     head: [-0.22, 0.04, 0.05], spine: [-0.1, 0, 0],
