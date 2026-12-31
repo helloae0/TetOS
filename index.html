@@ -11,6 +11,7 @@
       imports: {
         "three": cdn + "/three@0.170.0",
         "three/addons/": cdn + "/three@0.170.0/examples/jsm/",
+        "@pixiv/three-vrm": cdn + "/@pixiv/three-vrm@3.3.3?external=three",
         "mmd-parser": cdn + "/mmd-parser@1.0.4"
       }
     });
@@ -521,7 +522,7 @@
       else if (c === "shutdown") { const p = document.getElementById("power-overlay"); p.innerHTML = `Safe to turn off TetOS.<button class="plat-btn" id="rb">Restart</button>`; p.classList.add("active"); p.querySelector("#rb").onclick = () => { p.classList.remove("active"); boot(); }; }
       else if (c === "restart") boot();
       else if (c === "balloons") { balloonsOn = !balloonsOn; el.textContent = balloonsOn ? "Hide Balloons" : "Show Balloons"; }
-    else if (c === "helpc" || c === "thelp") openWin("TetOS Help", `<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><img src="AboutIcon.png" style="width:84px;image-rendering:pixelated;border:1px solid #777"><div><strong>TetOS 4.1</strong><br>Kasane Territory Edition</div></div>contains a lot of bugs`);
+      else if (c === "helpc" || c === "thelp") openWin("TetOS Help", `<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><img src="AboutIcon.png" style="width:84px;image-rendering:pixelated;border:1px solid #777"><div><strong>TetOS 4.1</strong><br>Kasane Territory Edition</div></div>• Selecting QuickTime swaps <b>View</b> to <b>Movie</b> in the top bar.<br>• Click the top-right square on any window title bar to fit it inside the desktop.`);
       updateMenus();
     }
 
@@ -1434,261 +1435,573 @@ document.addEventListener('click', (e) => {
     requestAnimationFrame(petLoop);
   };
   requestAnimationFrame(petLoop);
-// === PLUGIN 2: MODEL LOADER (PART 1: STORAGE & STAGE) ===
-const Z0 = Array(3).fill(0), DB_NAME = "TetOS_Models_DB", STORE_NAME = "models";
-const DEFAULT_TETO_URL = "./TetoVoicePeak/Kasane%20Teto%20Voicepeak%20v1.0%20%28Default%29%20PMX%20v1.0%20%28No%20SPH%29.pmx";
-const openModelDB = () => new Promise((r, j) => { const q = indexedDB.open(DB_NAME, 1); q.onupgradeneeded = () => q.result.createObjectStore(STORE_NAME); q.onsuccess = () => r(q.result); q.onerror = () => j(q.error); });
-const saveUserModel = async (u, p) => { const d = await openModelDB(); return new Promise((r, j) => { const t = d.transaction(STORE_NAME, "readwrite"); t.objectStore(STORE_NAME).put(p, u); t.oncomplete = r; t.onerror = () => j(t.error); }); };
-const loadUserModel = async (u) => { const d = await openModelDB(); return new Promise((r) => { const t = d.transaction(STORE_NAME, "readonly"), q = t.objectStore(STORE_NAME).get(u); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); }); };
-
-function getModelPrefs() {
-  if (!currentUser) return { enabled: false };
-  if (!currentUser.modelPrefs) currentUser.modelPrefs = { enabled: false, stagePx: 240, fps: 30, lookAtCursor: true, springPhysics: true, randomYawn: true, customPoseType: "standard", posX: null, posY: null, skirtOffset: [-0.22, 0, 0.08], triggers: { idle: "none", poke: "笑い", drag: "びっくり", login: "笑い" }, poses: { idle: "relaxed", poke: "relaxed", drag: "relaxed" }, customBones: { head: [0.03, 0, 0.04], spine: [0.02, 0, 0], leftUpperArm: [0.05, -0.06, -1.18], rightUpperArm: [0.05, 0.06, 1.18], leftLowerArm: [0, -0.22, -0.18], rightLowerArm: [0, 0.22, 0.18] }, importedPoseData: null };
-  const p = currentUser.modelPrefs;
-  p.skirtOffset ||= [-0.22, 0, 0.08]; p.springPhysics ??= true; p.randomYawn ??= true; p.customPoseType ||= "standard";
-  p.exprPlus ||= { liveLayers: {}, presets: {}, soloMorph: "" };
-  p.visualFX ||= { outlines: false, outlineWidth: 0.003, outlineColor: "#1a1a1a", lightColor: "#ffffff", keyPower: 1.8, ambPower: 0.9, lightX: 1.0, lightY: 2.0 };
+// === PLUGIN 2: MODEL IMPORT (.VRM + .PMX/.PMD) ===
+const Z0=[0,0,0],DB_NAME="TetOS_Models_DB",STORE_NAME="models";
+function openModelDB(){return new Promise((r,j)=>{const q=indexedDB.open(DB_NAME,1);q.onupgradeneeded=()=>q.result.createObjectStore(STORE_NAME);q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error);});}
+async function saveUserModel(u,p){const d=await openModelDB();return new Promise((r,j)=>{const t=d.transaction(STORE_NAME,"readwrite");t.objectStore(STORE_NAME).put(p,u);t.oncomplete=r;t.onerror=()=>j(t.error);});}
+async function loadUserModel(u){const d=await openModelDB();return new Promise(r=>{const t=d.transaction(STORE_NAME,"readonly"),q=t.objectStore(STORE_NAME).get(u);q.onsuccess=()=>r(q.result||null);q.onerror=()=>r(null);});}
+function getModelPrefs(){
+  if(!currentUser)return{enabled:false};
+  if(!currentUser.modelPrefs)currentUser.modelPrefs={enabled:false,stagePx:240,fps:30,lookAtCursor:true,springPhysics:true,randomYawn:true,customPoseType:"standard",posX:null,posY:null,skirtOffset:[-0.22,0,0.08],triggers:{idle:"none",poke:"happy",drag:"surprised",login:"happy"},poses:{idle:"relaxed",poke:"relaxed",drag:"relaxed"},customBones:{head:[0.03,0,0.04],spine:[0.02,0,0],leftUpperArm:[0.05,-0.06,-1.18],rightUpperArm:[0.05,0.06,1.18],leftLowerArm:[0,-0.22,-0.18],rightLowerArm:[0,0.22,0.18]},importedPoseData:null};
+  const p=currentUser.modelPrefs;
+  if(!p.skirtOffset)p.skirtOffset=[-0.22,0,0.08];
+  if(p.springPhysics===undefined)p.springPhysics=true;
+  if(p.randomYawn===undefined)p.randomYawn=true;
+  if(!p.customPoseType)p.customPoseType="standard";
   return p;
 }
+let stageEl=null,hitEl=null,renderer=null,scene=null,camera=null,activeVRM=null,activeMMD=null,mmdBoneMap={},mmdBaseRot={},springBones=[],modelType=null,mmdBaseY=0;
+let availableExpressions=[],blinkMorphName=null,yawnMorphName=null,activeExpr={name:"none",timer:0},activePoseMode="idle",posePreviewTimer=null;
+let isDraggingModel=false,dragOffX=0,dragOffY=0,dragMoved=false,lastStageX=0,lastStageY=0,dragVelX=0,dragVelY=0,yawnTimer=0,nextYawnIn=12,mouseNorm={x:0,y:0};
+let THREE=null,GLTFLoader=null,VRMLoaderPlugin=null,VRMUtils=null,MMDLoader=null,TGALoader=null;
 
-let stageEl = null, hitEl = null, renderer = null, scene = null, camera = null, activeMMD = null, mmdBaseY = 0;
-let mmdBoneMap = {}, mmdBaseRot = {}, springBones = [], activeBlobUrls = [], availableExpressions = [], blinkMorphName = null, yawnMorphName = null;
-let activeExpr = { name: "none", timer: 0 }, activePoseMode = "idle", posePreviewTimer = null, isDraggingModel = false, dragOffX = 0, dragOffY = 0, dragMoved = false, lastStageX = 0, lastStageY = 0, dragVelX = 0, dragVelY = 0, yawnTimer = 0, nextYawnIn = 12, mouseNorm = { x: 0, y: 0 };
-let THREE = null, MMDLoader = null, TGALoader = null;
-
-async function ensure3DEngines() {
-  if (THREE) return;
-  THREE = await import("three");
-  ({ MMDLoader } = await import("three/addons/loaders/MMDLoader.js"));
-  ({ TGALoader } = await import("three/addons/loaders/TGALoader.js"));
+async function ensure3DEngines(){
+  if(THREE)return;
+  THREE=await import("three");
+  ({GLTFLoader}=await import("three/addons/loaders/GLTFLoader.js"));
+  ({VRMLoaderPlugin,VRMUtils}=await import("@pixiv/three-vrm"));
+  ({MMDLoader}=await import("three/addons/loaders/MMDLoader.js"));
+  ({TGALoader}=await import("three/addons/loaders/TGALoader.js"));
 }
-
-const getStagePixels = () => Math.max(120, Math.min(360, Number(getModelPrefs().stagePx) || 240));
-const isSittingPoseActive = () => { const p = getModelPrefs(), c = p.poses[activePoseMode] || p.poses.idle || "relaxed"; return c === "sit" || ((c === "custom" || c === "imported") && p.customPoseType === "sit"); };
-const getMaxStageTop = () => !stageEl ? desktop.clientHeight : Math.max(0, desktop.clientHeight - stageEl.offsetHeight + (isSittingPoseActive() ? Math.round(stageEl.offsetHeight * 0.38) : 0));
-
-function clampStagePosition() {
-  if (!stageEl) return;
-  const mx = Math.round(stageEl.offsetWidth * 0.25);
-  stageEl.style.left = Math.max(-mx, Math.min(Math.max(0, desktop.clientWidth - stageEl.offsetWidth + mx), stageEl.offsetLeft)) + "px";
-  stageEl.style.top = Math.max(0, Math.min(getMaxStageTop(), stageEl.offsetTop)) + "px";
+const getStagePixels=()=>Math.max(120,Math.min(360,Number(getModelPrefs().stagePx)||240));
+function isSittingPoseActive(){const p=getModelPrefs(),c=p.poses[activePoseMode]||p.poses.idle||"relaxed";return c==="sit"||((c==="custom"||c==="imported")&&p.customPoseType==="sit");}
+const getMaxStageTop=()=>!stageEl?desktop.clientHeight:Math.max(0,desktop.clientHeight-stageEl.offsetHeight+(isSittingPoseActive()?Math.round(stageEl.offsetHeight*0.38):0));
+function clampStagePosition(){
+  if(!stageEl)return;
+  const mx=Math.round(stageEl.offsetWidth*0.25);
+  stageEl.style.left=Math.max(-mx,Math.min(Math.max(0,desktop.clientWidth-stageEl.offsetWidth+mx),stageEl.offsetLeft))+"px";
+  stageEl.style.top=Math.max(0,Math.min(getMaxStageTop(),stageEl.offsetTop))+"px";
 }
-
-function applyStageSize(px) {
-  if (!stageEl || !renderer || !camera) return;
-  const h = Math.round(px * 1.45), w = Math.round(px * 1.15);
-  stageEl.style.width = w + "px"; stageEl.style.height = h + "px";
-  camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); clampStagePosition();
+function applyStageSize(px){
+  if(!stageEl||!renderer||!camera)return;
+  const h=Math.round(px*1.45),w=Math.round(px*1.15);
+  stageEl.style.width=w+"px";stageEl.style.height=h+"px";
+  camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h);clampStagePosition();
 }
-
-function destroyModelStage() {
-  clearTimeout(posePreviewTimer); mmdBoneMap = {}; mmdBaseRot = {}; springBones = []; blinkMorphName = null; yawnMorphName = null;
-  activeBlobUrls.forEach((u) => URL.revokeObjectURL(u)); activeBlobUrls = [];
-  if (renderer) { renderer.dispose(); renderer = null; }
-  if (stageEl) { stageEl.remove(); stageEl = null; hitEl = null; }
-  activeMMD = null; availableExpressions = [];
+function frameObjectInCamera(obj){
+  const box=new THREE.Box3().setFromObject(obj);if(box.isEmpty())return;
+  const sz=box.getSize(new THREE.Vector3()),ct=box.getCenter(new THREE.Vector3());
+  applyStageSize(getStagePixels());
+  obj.position.x-=ct.x;obj.position.z-=ct.z;obj.position.y-=box.min.y;
+  const pH=sz.y*1.12,fov=camera.fov*(Math.PI/180),d=Math.max(((sz.x*1.15)/2)/(Math.tan(fov/2)*camera.aspect),(pH/2)/Math.tan(fov/2))+sz.z*0.5;
+  camera.position.set(0,pH/2,Math.max(1.2,d));camera.lookAt(0,pH/2,0);
 }
-// === PLUGIN 2: MODEL LOADER (PART 2: MOUNT & POSES) ===
-window.addEventListener("mousemove", (e) => {
-  mouseNorm.x = (e.clientX / window.innerWidth) * 2 - 1; mouseNorm.y = -(e.clientY / window.innerHeight) * 2 + 1;
-  if (!isDraggingModel || !stageEl) return;
-  dragMoved = true; const r = desktop.getBoundingClientRect(), mx = Math.round(stageEl.offsetWidth * 0.25);
-  const nx = Math.max(-mx, Math.min(Math.max(0, desktop.clientWidth - stageEl.offsetWidth + mx), (e.clientX - r.left) - dragOffX));
-  const ny = Math.max(0, Math.min(getMaxStageTop(), (e.clientY - r.top) - dragOffY));
-  dragVelX += (nx - lastStageX) * 0.05; dragVelY += (ny - lastStageY) * 0.05;
-  lastStageX = nx; lastStageY = ny; stageEl.style.left = nx + "px"; stageEl.style.top = ny + "px";
+function destroyModelStage(){
+  clearTimeout(posePreviewTimer);mmdBoneMap={};mmdBaseRot={};springBones=[];blinkMorphName=null;yawnMorphName=null;
+  if(renderer){renderer.dispose();renderer=null;}
+  if(stageEl){stageEl.remove();stageEl=null;hitEl=null;}
+  activeVRM=null;activeMMD=null;modelType=null;availableExpressions=[];
+}
+window.addEventListener("mousemove",e=>{
+  mouseNorm.x=(e.clientX/window.innerWidth)*2-1;mouseNorm.y=-(e.clientY/window.innerHeight)*2+1;
+  if(!isDraggingModel||!stageEl)return;dragMoved=true;
+  const r=desktop.getBoundingClientRect(),mx=Math.round(stageEl.offsetWidth*0.25);
+  const nx=Math.max(-mx,Math.min(Math.max(0,desktop.clientWidth-stageEl.offsetWidth+mx),(e.clientX-r.left)-dragOffX));
+  const ny=Math.max(0,Math.min(getMaxStageTop(),(e.clientY-r.top)-dragOffY));
+  dragVelX+=(nx-lastStageX)*0.05;dragVelY+=(ny-lastStageY)*0.05;
+  lastStageX=nx;lastStageY=ny;stageEl.style.left=nx+"px";stageEl.style.top=ny+"px";
 });
-window.addEventListener("mouseup", () => {
-  if (!isDraggingModel || !stageEl) return;
-  isDraggingModel = false; if (hitEl) hitEl.style.cursor = "grab";
-  const p = getModelPrefs(); p.posX = stageEl.offsetLeft; p.posY = stageEl.offsetTop; saveAccounts();
-  activeExpr.timer = 0.2; dragVelY += 0.65; clearTimeout(posePreviewTimer);
-  if (!dragMoved) {
-    activePoseMode = "poke"; dragVelX += (Math.random() > 0.5 ? 0.8 : -0.8); triggerExpression(p.triggers.poke, 2);
-    posePreviewTimer = setTimeout(() => { if (!isDraggingModel) { activePoseMode = "idle"; clampStagePosition(); } }, 2000);
-  } else { activePoseMode = "idle"; clampStagePosition(); }
+window.addEventListener("mouseup",()=>{
+  if(!isDraggingModel||!stageEl)return;isDraggingModel=false;if(hitEl)hitEl.style.cursor="grab";
+  const p=getModelPrefs();p.posX=stageEl.offsetLeft;p.posY=stageEl.offsetTop;saveAccounts();
+  activeExpr.timer=0.2;dragVelY+=0.65;clearTimeout(posePreviewTimer);
+  if(!dragMoved){
+    activePoseMode="poke";dragVelX+=(Math.random()>0.5?0.8:-0.8);triggerExpression(p.triggers.poke,2);
+    posePreviewTimer=setTimeout(()=>{if(!isDraggingModel){activePoseMode="idle";clampStagePosition();}},2000);
+  }else{activePoseMode="idle";clampStagePosition();}
 });
-
-const MMD_BONE_ALIASES = { head: ["頭"], neck: ["首"], spine: ["上半身"], hips: ["下半身"], leftUpperArm: ["左腕"], rightUpperArm: ["右腕"], leftLowerArm: ["左ひじ"], rightLowerArm: ["右ひじ"], leftUpperLeg: ["左足D", "左足"], rightUpperLeg: ["右足D", "右足"], leftLowerLeg: ["左ひざD", "左ひざ"], rightLowerLeg: ["右ひざD", "右ひざ"], leftFoot: ["左足首D", "左足首"], rightFoot: ["右足首D", "右足首"] };
-const triggerExpression = (n, s = 2) => { if (n && n !== "none") activeExpr = { name: n, timer: s }; };
-const POSE_PRESETS = {
-  tpose: { head: Z0, spine: Z0, hips: Z0, leftUpperArm: Z0, rightUpperArm: Z0, leftLowerArm: Z0, rightLowerArm: Z0, leftUpperLeg: Z0, rightUpperLeg: Z0, leftLowerLeg: Z0, rightLowerLeg: Z0, leftFoot: Z0, rightFoot: Z0 },
-  relaxed: { head: [-0.25, 0, 0.04], spine: [0.25, 0, 0], hips: [0.1, 0.1, 0], leftUpperArm: [0, 0.15, -1.25], rightUpperArm: [0.05, 0.3, 1.25], leftLowerArm: [0.3, -1, -0.2], rightLowerArm: [0.35, 0.7, 0], leftUpperLeg: [0, -0.25, 0], rightUpperLeg: Z0, leftLowerLeg: [-0.05, 0, 0], rightLowerLeg: [-0.1, 0, 0], rightFoot: [0, 0.05, 0] },
-  sit: { head: [0.03, 0, 0.04], spine: [0.04, 0, 0], hips: Z0, leftUpperArm: [0.05, -0.06, -1.18], rightUpperArm: [0.05, 0.06, 1.18], leftLowerArm: [0, -0.22, -0.18], rightLowerArm: [0, 0.22, 0.18], leftUpperLeg: [1.45, 0, -0.06], rightUpperLeg: [1.45, 0, 0.06], leftLowerLeg: [-1.45, 0, 0], rightLowerLeg: [-1.45, 0, 0] },
-  yawn: { head: [-0.28, 0.06, 0.08], spine: [-0.14, 0.03, 0], leftUpperArm: [-0.55, -0.18, -2.55], rightUpperArm: [-0.55, 0.18, 2.55], leftLowerArm: [-0.18, 0.12, -0.12], rightLowerArm: [-0.18, -0.12, 0.12], leftUpperLeg: [0, 0, -0.03], rightUpperLeg: [0, 0, 0.03] },
-  handsBack: { head: [0.03, 0, 0.04], spine: [0.02, 0, 0], hips: [0.1, 0.1, 0], leftUpperArm: [0, 0.15, -1.4], rightUpperArm: [0.05, 0.3, 1.4], leftLowerArm: [-0.15, 2.2, 0.3], rightLowerArm: [-0.9, -0.55, 1.85], leftUpperLeg: [0, 0.45, 0], rightUpperLeg: [0, -0.35, 0], leftLowerLeg: [-0.05, 0, 0], rightLowerLeg: [-0.1, 0, 0] },
-  thinking: { head: [-0.25, 0, 0.04], spine: [0.2, -0.1, 0.05], hips: [0.1, 0.1, 0], leftUpperArm: [-0.2, -0.25, -1.45], rightUpperArm: [1.6, -0.85, 1.15], leftLowerArm: [0.7, -0.25, 0.25], rightLowerArm: [-0.15, -0.15, 1.6], leftUpperLeg: [0, 0.05, 0], rightUpperLeg: [0, 0, 0.05], leftLowerLeg: [-0.05, 0, 0], rightLowerLeg: [-0.1, 0, 0], leftFoot: [0, 0.05, -0.1], rightFoot: [0, 0.05, -0.1] },
-  attention: { head: Z0, spine: Z0, hips: Z0, leftUpperArm: [0, 0, -1.35], rightUpperArm: [0, 0, 1.35], leftLowerArm: Z0, rightLowerArm: Z0, leftUpperLeg: Z0, rightUpperLeg: Z0, leftLowerLeg: Z0, rightLowerLeg: Z0 },
-  wideStance: { head: [-0.25, 0, 0.04], spine: [0.25, 0, 0], hips: [0.1, 0.1, 0], leftUpperArm: [-0.9, 0.1, -1], rightUpperArm: [-1.15, 0.25, 0.85], leftLowerArm: [0.8, -1.95, -0.3], rightLowerArm: [0.8, 1.7, -0.05], leftUpperLeg: [0, 0.05, 0.3], rightUpperLeg: [0, 0, -0.35], leftLowerLeg: [-0.05, 0, 0], rightLowerLeg: [-0.1, 0, 0], leftFoot: [0, 0.05, -0.1], rightFoot: [0, 0.05, 0.2] }
-};
-
-async function mountModelFromDB() {
-  destroyModelStage(); const prefs = getModelPrefs(); if (!currentUser || !prefs.enabled) return;
-  const rec = await loadUserModel(currentUser.name); if (!rec?.mainBuffer) return;
-  await ensure3DEngines();
-  const px = getStagePixels(), sH = Math.round(px * 1.45), sW = Math.round(px * 1.15);
-  stageEl = document.createElement("div"); Object.assign(stageEl.style, { position: "absolute", width: sW + "px", height: sH + "px", left: (prefs.posX ?? Math.max(10, desktop.clientWidth - sW - 40)) + "px", top: (prefs.posY ?? Math.max(0, desktop.clientHeight - sH)) + "px", zIndex: "4750", pointerEvents: "none", userSelect: "none" });
-  hitEl = document.createElement("div"); Object.assign(hitEl.style, { position: "absolute", left: "24%", top: "4%", width: "52%", height: "94%", pointerEvents: "auto", cursor: "grab" });
-  hitEl.onmousedown = (e) => { e.stopPropagation(); clearTimeout(posePreviewTimer); isDraggingModel = true; dragMoved = false; lastStageX = stageEl.offsetLeft; lastStageY = stageEl.offsetTop; hitEl.style.cursor = "grabbing"; activePoseMode = "drag"; triggerExpression(getModelPrefs().triggers.drag, 999); const r = desktop.getBoundingClientRect(); dragOffX = (e.clientX - r.left) - stageEl.offsetLeft; dragOffY = (e.clientY - r.top) - stageEl.offsetTop; };
-  stageEl.appendChild(hitEl); desktop.appendChild(stageEl);
-
-  scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(28, sW / sH, 0.05, 100);
-  renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(sW, sH); renderer.domElement.style.pointerEvents = "none"; stageEl.appendChild(renderer.domElement);
-  const lt = new THREE.DirectionalLight(0xffffff, 1.8); lt.position.set(1, 2, 2); scene.add(lt, new THREE.AmbientLight(0xffffff, 0.9));
-
-  const mainUrl = URL.createObjectURL(new Blob([rec.mainBuffer])); activeBlobUrls.push(mainUrl);
-  const texMap = {}; Object.entries(rec.extraFiles || {}).forEach(([k, b]) => { const bu = URL.createObjectURL(new Blob([b])); activeBlobUrls.push(bu); texMap[k.replace(/\\/g, "/").toLowerCase().trim()] = bu; });
-  const hasEx = Object.keys(texMap).length > 0, fbBase = rec.baseUrl || (rec.fileName.includes("Voicepeak") ? "./TetoVoicePeak/" : "");
-  const fbTex = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
-  const mgr = new THREE.LoadingManager(); if (TGALoader) mgr.addHandler(/\.tga$/i, new TGALoader(mgr));
-  mgr.setURLModifier((u) => {
-    if (u.startsWith("data:") || u.startsWith("blob:") || u === mainUrl) return u;
-    const dec = decodeURIComponent(u).replace(/\\/g, "/").trim(), baseHref = new URL(".", window.location.href).href;
-    let cl = decodeURIComponent(u.startsWith(baseHref) ? u.slice(baseHref.length) : u.replace(/^https?:\/\/tetos-local\//i, "")).replace(/\\/g, "/").trim();
-    const pts = cl.toLowerCase().split("/").map((s) => s.trim()).filter(Boolean);
-    if (hasEx) return texMap[pts.join("/")] || texMap[pts.at(-1) || ""] || (u.includes("tetos-local") ? fbTex : u);
-    if (fbBase === "./TetoVoicePeak/" || dec.includes("TetoVoicePeak/")) { let fn = dec.split("/").pop(); if (/^\d/.test(fn)) fn = "_" + fn; return new URL("TetoVoicePeak/tex/" + encodeURIComponent(fn.replace(/_toon\.bmp$/i, "_Toon.bmp")), window.location.href).href; }
-    return fbBase ? fbBase + cl.split("/").map(encodeURIComponent).join("/") : (u.includes("tetos-local") ? fbTex : u.replace(/\\/g, "/"));
+const MMD_BONE_ALIASES={head:["頭"],neck:["首"],spine:["上半身"],hips:["下半身"],leftUpperArm:["左腕"],rightUpperArm:["右腕"],leftLowerArm:["左ひじ"],rightLowerArm:["右ひじ"],leftUpperLeg:["左足"],rightUpperLeg:["右足"],leftLowerLeg:["左ひざ"],rightLowerLeg:["右ひざ"],leftFoot:["左足首"],rightFoot:["右足首"]};
+function setupMMDBones(mesh){
+  mmdBoneMap={};mmdBaseRot={};springBones=new Array();
+  if(mesh.geometry&&mesh.geometry.userData&&mesh.geometry.userData.MMD){
+    mesh.geometry.userData.MMD.iks=new Array();
+  }
+  const bones=(mesh.skeleton&&mesh.skeleton.bones)||new Array();
+  Object.entries(MMD_BONE_ALIASES).forEach(([k,ns])=>{const f=bones.find(b=>ns.includes(b.name));if(f){mmdBoneMap[k]=f;mmdBaseRot[k]=[f.rotation.x,f.rotation.y,f.rotation.z];}});
+  bones.forEach(b=>{
+    const n=b.name,nl=n.toLowerCase(),sk=nl.includes("スカート")||nl.includes("skirt")||nl.includes("フリル")||nl.includes("裾")||nl.includes("前垂れ"),hr=n.includes("髪")||n.includes("ツイン")||n.includes("ドリル")||n.includes("もみあげ")||n.includes("前髪"),ac=n.includes("ネクタイ")||n.includes("リボン")||n.includes("袖")||n.includes("ベルト");
+    if(sk||hr||ac){b.userData.baseRot=[b.rotation.x,b.rotation.y,b.rotation.z];springBones.push({bone:b,kind:sk?"skirt":(hr?"hair":"acc"),isBack:n.includes("後")||n.includes("B"),isFront:n.includes("前")||n.includes("F"),isLeft:n.includes("左")||n.includes("L"),isRight:n.includes("右")||n.includes("R"),angX:0,velX:0,angZ:0,velZ:0,phase:Math.random()*6.28});}
   });
 
-  const ml = new MMDLoader(mgr); ml.setResourcePath(hasEx ? "https://tetos-local/" : (fbBase || "./TetoVoicePeak/"));
-  ml.load(mainUrl, (m) => {
-    m.traverse((c) => { if (c.isMesh && c.material) (Array.isArray(c.material) ? c.material : [c.material]).forEach((x) => { x.side = THREE.DoubleSide; if (x.transparent) x.alphaTest = 0.05; }); });
-    scene.add(m);
-    const box = new THREE.Box3().setFromObject(m), sz = box.getSize(new THREE.Vector3()), ct = box.getCenter(new THREE.Vector3());
-    applyStageSize(getStagePixels()); m.position.set(-ct.x, -box.min.y, -ct.z);
-    const pH = sz.y * 1.12, fov = camera.fov * (Math.PI / 180);
-    camera.position.set(0, pH / 2, Math.max(1.2, Math.max(((sz.x * 1.15) / 2) / (Math.tan(fov / 2) * camera.aspect), (pH / 2) / Math.tan(fov / 2)) + sz.z * 0.5)); camera.lookAt(0, pH / 2, 0);
-    if (prefs.posY == null) stageEl.style.top = getMaxStageTop() + "px"; else clampStagePosition();
-    mmdBaseY = m.position.y; activeMMD = m;
-    if (m.geometry?.userData?.MMD) m.geometry.userData.MMD.iks = [];
-    const bones = m.skeleton?.bones || [];
-    Object.entries(MMD_BONE_ALIASES).forEach(([k, ns]) => { const f = ns.map((n) => bones.find((b) => b.name === n)).find(Boolean); if (f) { mmdBoneMap[k] = f; mmdBaseRot[k] = { x: f.rotation.x, y: f.rotation.y, z: f.rotation.z }; } });
-    bones.forEach((b) => { const n = b.name, nl = n.toLowerCase(), sk = /スカート|skirt|フリル|裾|前垂れ/.test(nl), hr = /髪|ツイン|ドリル|もみあげ|前髪/.test(n), ac = /ネクタイ|リボン|袖|ベルト/.test(n); if (sk || hr || ac) { b.userData.baseRot = [b.rotation.x, b.rotation.y, b.rotation.z]; springBones.push({ bone: b, kind: sk ? "skirt" : (hr ? "hair" : "acc"), isBack: /後|B/.test(n), isFront: /前|F/.test(n), isLeft: /左|L/.test(n), isRight: /右|R/.test(n), angX: 0, velX: 0, angZ: 0, velZ: 0, phase: Math.random() * 6.28 }); } });
-    const ks = Object.keys(m.morphTargetDictionary || {}); blinkMorphName = ks.find((k) => k === "まばたき") || null; yawnMorphName = ks.find((k) => k === "あ" || k === "お") || null;
-    availableExpressions = ks; triggerExpression(prefs.triggers.login, 3); activePoseMode = "idle";
-  }, undefined, (e) => alert("MMD Error: " + (e?.message || e)));
+
 }
-// === PLUGIN 2: MODEL LOADER (PART 3: RENDER LOOP) ===
+function updateLightweightPhysics(dt,t){
+  const prefs=getModelPrefs(),[sx,sy,sz]=prefs.skirtOffset||[-0.22,0,0.08],sp=prefs.springPhysics!==false;
+  dragVelX = THREE.MathUtils.clamp(dragVelX * Math.pow(0.04, dt), -2.5, 2.5);
+  dragVelY = THREE.MathUtils.clamp(dragVelY * Math.pow(0.04, dt), -2.5, 2.5);
+
+  if (modelType === "mmd" && springBones.length) {
+    const sit = isSittingPoseActive();
+    springBones.forEach((sb) => {
+      const b = sb.bone, base = b.userData.baseRot || Z0;
+      let rx = 0, ry = 0, rz = 0;
+      if (sb.kind === "skirt") {
+        // Static anti-clip skirt shaping (no skirt spring physics)
+        if (sit) {
+          const sideSign = sb.isLeft ? 1 : (sb.isRight ? -1 : 0);
+          rx = sb.isFront ? 0.98 : -0.42;
+          ry = sy;
+          rz = sb.isFront ? (0.02 * sideSign) : (-0.14 * sideSign);
+        } else {
+          rx = sx * (sb.isBack ? -1 : 1);
+          ry = sy;
+          rz = sz * (sb.isLeft ? 1 : (sb.isRight ? -1 : 0));
+        }
+        sb.angX = rx;
+        sb.angZ = rz;
+
+      } else if (sp) {
+        // Boosted hair & accessory spring physics
+        const w = sb.kind === "hair" ? 0.55 : 0.45;
+        const tz = Math.sin(t * 2.6 + sb.phase) * (sb.kind === "hair" ? 0.075 : 0.03) - dragVelX * w;
+        const tx = Math.cos(t * 2.1 + sb.phase) * (sb.kind === "hair" ? 0.035 : 0.015) + dragVelY * w * (sb.isBack ? -1 : 1);
+        sb.velX = (sb.velX + (tx - sb.angX) * 75 * dt) * Math.exp(-6.5 * dt);
+        sb.velZ = (sb.velZ + (tz - sb.angZ) * 75 * dt) * Math.exp(-6.5 * dt);
+        sb.angX += sb.velX * dt;
+        sb.angZ += sb.velZ * dt;
+      } else {
+        sb.angX = 0;
+        sb.angZ = 0;
+      }
+
+      b.rotation.x = base.at(0) + sb.angX;
+      b.rotation.y = base.at(1) + ry;
+      b.rotation.z = base.at(2) + sb.angZ;
+    });
+  }
+
+  if (modelType === "mmd" && activeMMD) {
+    activeMMD.rotation.z = sp ? THREE.MathUtils.lerp(activeMMD.rotation.z, -dragVelX * 0.06, dt * 10) : 0;
+    activeMMD.rotation.x = sp ? THREE.MathUtils.lerp(activeMMD.rotation.x, dragVelY * 0.05, dt * 10) : 0;
+  } else if (modelType === "vrm" && activeVRM) {
+    activeVRM.scene.rotation.z = sp ? THREE.MathUtils.lerp(activeVRM.scene.rotation.z, -dragVelX * 0.08, dt * 10) : 0;
+    activeVRM.scene.rotation.x = sp ? THREE.MathUtils.lerp(activeVRM.scene.rotation.x, dragVelY * 0.06, dt * 10) : 0;
+  }
+}
+async function mountModelFromDB(){
+  destroyModelStage();const prefs=getModelPrefs();if(!currentUser||!prefs.enabled)return;
+  const rec=await loadUserModel(currentUser.name);if(!rec||!rec.mainBuffer)return;
+  try{await ensure3DEngines();}catch(e){alert("Failed to load 3D engine: "+e.message);return;}
+  const px=getStagePixels(),sH=Math.round(px*1.45),sW=Math.round(px*1.15);
+  stageEl=document.createElement("div");
+  Object.assign(stageEl.style,{position:"absolute",width:sW+"px",height:sH+"px",left:(prefs.posX??Math.max(10,desktop.clientWidth-sW-40))+"px",top:(prefs.posY??Math.max(0,desktop.clientHeight-sH))+"px",zIndex:"4750",pointerEvents:"none",userSelect:"none"});
+  hitEl=document.createElement("div");
+  Object.assign(hitEl.style, {
+    position: "absolute",
+    left: "24%",
+    top: "4%",
+    width: "52%",
+    height: "94%",
+    pointerEvents: "auto",
+    cursor: "grab"
+  });
+  hitEl.addEventListener("mousedown", (e) => {
+    e.stopPropagation();
+    clearTimeout(posePreviewTimer);
+    isDraggingModel = true;
+    dragMoved = false;
+    lastStageX = stageEl.offsetLeft;
+    lastStageY = stageEl.offsetTop;
+    hitEl.style.cursor = "grabbing";
+    activePoseMode = "drag";
+    triggerExpression(getModelPrefs().triggers.drag, 999);
+    const r = desktop.getBoundingClientRect();
+    dragOffX = (e.clientX - r.left) - stageEl.offsetLeft;
+    dragOffY = (e.clientY - r.top) - stageEl.offsetTop;
+  });
+  stageEl.appendChild(hitEl);
+  desktop.appendChild(stageEl);
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(28, sW / sH, 0.05, 100);
+  renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(sW, sH);
+  renderer.domElement.style.pointerEvents = "none";
+  stageEl.appendChild(renderer.domElement);
+
+  const lt = new THREE.DirectionalLight(0xffffff, 1.8);
+  lt.position.set(1, 2, 2);
+  scene.add(lt, new THREE.AmbientLight(0xffffff, 0.9));
+
+  const ext = rec.fileName.split(".").pop().toLowerCase();
+  const mainUrl = URL.createObjectURL(new Blob([rec.mainBuffer]));
+  const texMap = {};
+  if (rec.extraFiles) {
+    Object.entries(rec.extraFiles).forEach(([k, b]) => {
+      texMap[k.replace(/\\/g, "/").toLowerCase().trim()] = URL.createObjectURL(new Blob([b]));
+    });
+  }
+  const hasExtraFiles = Object.keys(texMap).length > 0;
+  const fallbackBase = rec.baseUrl || (rec.fileName.includes("Voicepeak") ? "./TetoVoicePeak/tex/" : "");
+  const fbTex = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+  const mgr = new THREE.LoadingManager();
+  if (TGALoader) mgr.addHandler(/\.tga$/i, new TGALoader(mgr));
+  mgr.setURLModifier((u) => {
+    if (u.startsWith("data:") || u.startsWith("blob:") || u === mainUrl) return u;
+    const cl = decodeURIComponent(u.replace(/^https?:\/\/tetos-local\//i, "")).replace(/\\/g, "/").trim();
+    const pts = cl.toLowerCase().split("/").map((s) => s.trim()).filter(Boolean);
+    if (hasExtraFiles) {
+      return texMap[pts.join("/")] || texMap[pts.at(-1) || ""] || (u.includes("tetos-local") ? fbTex : u);
+    }
+    if (fallbackBase && u.includes("tetos-local")) {
+      return fallbackBase + cl.split("/").map(encodeURIComponent).join("/");
+    }
+    return u;
+  });
+
+  if (ext === "vrm") {
+    const ld = new GLTFLoader(mgr);
+    ld.setResourcePath("https://tetos-local/");
+    ld.register((p) => new VRMLoaderPlugin(p));
+    ld.load(mainUrl, (g) => {
+      const vrm = g.userData.vrm;
+      if (!vrm) { alert("No valid VRM data."); return; }
+      VRMUtils.removeUnnecessaryVertices(g.scene);
+      VRMUtils.removeUnnecessaryJoints(g.scene);
+      if (VRMUtils.rotateVRM0) VRMUtils.rotateVRM0(vrm);
+      scene.add(vrm.scene);
+      frameObjectInCamera(vrm.scene);
+      if (prefs.posY == null) stageEl.style.top = getMaxStageTop() + "px";
+      else clampStagePosition();
+      activeVRM = vrm;
+      modelType = "vrm";
+      const ks = Object.keys((vrm.expressionManager && vrm.expressionManager.expressionMap) || new Object());
+      blinkMorphName = ks.find((k) => /^blink$/i.test(k)) || ks.find((k) => /blink|まばたき/i.test(k)) || null;
+      yawnMorphName = ks.find((k) => /^(oh|aa)$/i.test(k)) || ks.find((k) => /あ|お/i.test(k)) || null;
+      const ign = new Set(["aa", "ih", "ou", "ee", "oh", "blink", "blinkLeft", "blinkRight", "lookUp", "lookDown", "lookLeft", "lookRight"]);
+      availableExpressions = ks.filter((k) => !ign.has(k));
+      triggerExpression(prefs.triggers.login, 3);
+      activePoseMode = "idle";
+    }, undefined, (e) => alert("VRM Error: " + ((e && e.message) || e)));
+  } else if (ext === "pmx" || ext === "pmd") {
+    const ml = new MMDLoader(mgr);
+    ml.setResourcePath(hasExtraFiles ? "https://tetos-local/" : (fallbackBase || "./TetoVoicePeak/"));
+    ml.load(mainUrl, (m) => {
+      m.traverse((c) => {
+        if (c.isMesh && c.material) {
+          (Array.isArray(c.material) ? c.material : [c.material]).forEach((x) => {
+            x.side = THREE.DoubleSide;
+            if (x.transparent) x.alphaTest = 0.05;
+          });
+        }
+      });
+      scene.add(m);
+      frameObjectInCamera(m);
+      if (prefs.posY == null) stageEl.style.top = getMaxStageTop() + "px";
+      else clampStagePosition();
+      mmdBaseY = m.position.y;
+      activeMMD = m;
+      modelType = "mmd";
+      setupMMDBones(m);
+      const ks = Object.keys(m.morphTargetDictionary || new Object());
+      blinkMorphName = ks.find((k) => k === "まばたき" || /^blink$/i.test(k)) || null;
+      yawnMorphName = ks.find((k) => k === "あ" || k === "お" || /^(aa|oh)$/i.test(k)) || null;
+      availableExpressions = ks;
+      triggerExpression(prefs.triggers.login, 3);
+      activePoseMode = "idle";
+    }, undefined, (e) => alert("MMD Error: " + ((e && e.message) || e)));
+  }
+}
+
+const triggerExpression = (n, s = 2) => { if (n && n !== "none") activeExpr = { name: n, timer: s }; };
+const MMD_APOSE_COMP = 0.68;
+
+const POSE_PRESETS = {
+  tpose: {
+    head: Z0, spine: Z0, hips: Z0,
+    leftUpperArm: Z0, rightUpperArm: Z0, leftLowerArm: Z0, rightLowerArm: Z0,
+    leftUpperLeg: Z0, rightUpperLeg: Z0, leftLowerLeg: Z0, rightLowerLeg: Z0,
+    leftFoot: Z0, rightFoot: Z0
+  },
+  relaxed: {
+    head: [-0.25, 0, 0.04],
+    spine: [0.25, 0, 0],
+    hips: [0.1, 0.1, 0],
+    leftUpperArm: [0, 0.15, -1.25],
+    rightUpperArm: [0.05, 0.3, 1.25],
+    leftLowerArm: [0.3, -1, -0.2],
+    rightLowerArm: [0.35, 0.7, 0],
+    leftUpperLeg: [0, -0.25, 0],
+    rightUpperLeg: [0, 0, 0],
+    leftLowerLeg: [-0.05, 0, 0],
+    rightLowerLeg: [-0.1, 0, 0],
+    rightFoot: [0, 0.05, 0]
+  },
+  sit: {
+    head: [0.03, 0, 0.04],
+    spine: [0.04, 0, 0],
+    hips: Z0,
+    leftUpperArm: [0.05, -0.06, -1.18],
+    rightUpperArm: [0.05, 0.06, 1.18],
+    leftLowerArm: [0, -0.22, -0.18],
+    rightLowerArm: [0, 0.22, 0.18],
+    leftUpperLeg: [1.45, 0, -0.06],
+    rightUpperLeg: [1.45, 0, 0.06],
+    leftLowerLeg: [-1.45, 0, 0],
+    rightLowerLeg: [-1.45, 0, 0]
+  },
+
+  yawn: {
+    head: [-0.22, 0.04, 0.05], spine: [-0.1, 0, 0],
+    leftUpperArm: [-0.35, -0.15, -2.15], rightUpperArm: [-0.35, 0.15, 2.15],
+    leftLowerArm: [-0.75, 0.25, -0.45], rightLowerArm: [-0.75, -0.25, 0.45],
+    leftUpperLeg: [0, 0, -0.03], rightUpperLeg: [0, 0, 0.03]
+  },
+  handsBack: {
+    head: [0.03, 0, 0.04],
+    spine: [0.02, 0, 0],
+    hips: [0.1, 0.1, 0],
+    leftUpperArm: [0, 0.15, -1.4],
+    rightUpperArm: [0.05, 0.3, 1.4],
+    leftLowerArm: [-0.15, 2.2, 0.3],
+    rightLowerArm: [-0.9, -0.55, 1.85],
+    leftUpperLeg: [0, 0.45, 0],
+    rightUpperLeg: [0, -0.35, 0],
+    leftLowerLeg: [-0.05, 0, 0],
+    rightLowerLeg: [-0.1, 0, 0]
+  },
+  thinking: {
+    head: [-0.25, 0, 0.04],
+    spine: [0.2, -0.1, 0.05],
+    hips: [0.1, 0.1, 0],
+    leftUpperArm: [-0.2, -0.25, -1.45],
+    rightUpperArm: [1.6, -0.85, 1.15],
+    leftLowerArm: [0.7, -0.25, 0.25],
+    rightLowerArm: [-0.15, -0.15, 1.6],
+    leftUpperLeg: [0, 0.05, 0],
+    rightUpperLeg: [0, 0, 0.05],
+    leftLowerLeg: [-0.05, 0, 0],
+    rightLowerLeg: [-0.1, 0, 0],
+    leftFoot: [0, 0.05, -0.1],
+    rightFoot: [0, 0.05, -0.1]
+  },
+  wideStance: {
+    head: [-0.25, 0, 0.04],
+    spine: [0.25, 0, 0],
+    hips: [0.1, 0.1, 0],
+    leftUpperArm: [-0.9, 0.1, -1],
+    rightUpperArm: [-1.15, 0.25, 0.85],
+    leftLowerArm: [0.8, -1.95, -0.3],
+    rightLowerArm: [0.8, 1.7, -0.05],
+    leftUpperLeg: [0, 0.05, 0.3],
+    rightUpperLeg: [0, 0, -0.35],
+    leftLowerLeg: [-0.05, 0, 0],
+    rightLowerLeg: [-0.1, 0, 0],
+    leftFoot: [0, 0.05, -0.1],
+    rightFoot: [0, 0.05, 0.2]
+  }
+};
+
+
+
+function getActiveTargetBones() {
+  const p = getModelPrefs(), pk = p.poses[activePoseMode] || "relaxed";
+  let bb = POSE_PRESETS[pk] || POSE_PRESETS.relaxed;
+  if (pk === "custom") bb = p.customBones;
+  if (pk === "imported" && p.importedPoseData && p.importedPoseData.bones) bb = p.importedPoseData.bones;
+  const ok = activePoseMode === "idle" && p.randomYawn && (pk === "relaxed" || pk === "sit" || ((pk === "custom" || pk === "imported") && (p.customPoseType === "yawn" || p.customPoseType === "sit")));
+  if (ok && yawnTimer > 0) {
+    if (isSittingPoseActive()) {
+      return { poseKey: "yawn", bones: Object.assign({}, bb, { head: POSE_PRESETS.yawn.head, spine: POSE_PRESETS.yawn.spine, leftUpperArm: POSE_PRESETS.yawn.leftUpperArm, rightUpperArm: POSE_PRESETS.yawn.rightUpperArm, leftLowerArm: POSE_PRESETS.yawn.leftLowerArm, rightLowerArm: POSE_PRESETS.yawn.rightLowerArm }) };
+    }
+    return { poseKey: "yawn", bones: POSE_PRESETS.yawn };
+  }
+  return { poseKey: pk, bones: bb };
+}
+
+const ALL_POSE_BONES = ["head", "neck", "spine", "hips", "leftUpperArm", "rightUpperArm", "leftLowerArm", "rightLowerArm", "leftUpperLeg", "rightUpperLeg", "leftLowerLeg", "rightLowerLeg", "leftFoot", "rightFoot"];
+
+function computeProceduralBoneAngles(b, r, pk, t, mmd) {
+  const p = getModelPrefs();
+  let [rx, ry, rz] = r;
+  if (b === "spine") rx += Math.sin(t * 2) * 0.025;
+  if (pk === "relaxed" && (b === "leftUpperArm" || b === "rightUpperArm")) {
+    rz += (mmd ? (b === "leftUpperArm" ? 1 : -1) : (b === "leftUpperArm" ? -1 : 1)) * Math.sin(t * 2) * 0.035;
+  }
+  if (isSittingPoseActive() && (b === "leftLowerLeg" || b === "rightLowerLeg")) {
+    const swing = Math.sin(t * 3.0 + (b === "leftLowerLeg" ? 0 : Math.PI)) * 0.18;
+    rx += mmd ? -swing : swing;
+  }
+  if (p.lookAtCursor && b === "head" && !isDraggingModel && pk !== "yawn") {
+    ry += mouseNorm.x * 0.35;
+    rx -= mouseNorm.y * 0.22;
+  }
+  return [rx, ry, rz];
+}
+
+function applyVRMPose(vrm, dt, t) {
+  const { poseKey, bones } = getActiveTargetBones(), a = Math.min(1, dt * 9);
+  ALL_POSE_BONES.forEach((b) => {
+    const n = vrm.humanoid && vrm.humanoid.getNormalizedBoneNode(b);
+    if (!n) return;
+    const [rx, ry, rz] = computeProceduralBoneAngles(b, bones[b] || Z0, poseKey, t, false);
+    n.rotation.x = THREE.MathUtils.lerp(n.rotation.x, THREE.MathUtils.clamp(rx, -2.4, 2.4), a);
+    n.rotation.y = THREE.MathUtils.lerp(n.rotation.y, THREE.MathUtils.clamp(ry, -2.2, 2.2), a);
+    n.rotation.z = THREE.MathUtils.lerp(n.rotation.z, THREE.MathUtils.clamp(rz, -2.4, 2.4), a);
+  });
+}
+
+function applyMMDPose(dt, t) {
+  const { poseKey, bones } = getActiveTargetBones(), a = Math.min(1, dt * 9);
+  Object.entries(mmdBoneMap).forEach(([b, bone]) => {
+    const base = mmdBaseRot[b] || Z0, rot = bones[b] || Z0;
+    let [ax, ay, az] = rot;
+
+    if (b === "leftUpperArm") {
+      ax = -ax;
+      // In MMD, +Z lifts left arm UP (needed for yawn), -Z lowers it DOWN
+      az = poseKey === "yawn" ? 1.55 : (az + 0.62);
+    } else if (b === "rightUpperArm") {
+      ax = -ax;
+      az = poseKey === "yawn" ? -1.55 : (az - 0.62);
+    } else if (b === "leftLowerArm" || b === "rightLowerArm") {
+      ax = -ax;
+      az = poseKey === "yawn" ? -az : az;
+    } else if (b === "leftUpperLeg" || b === "rightUpperLeg" || b === "leftLowerLeg" || b === "rightLowerLeg") {
+      ax = -ax;
+    }
+
+    const [rx, ry, rz] = computeProceduralBoneAngles(b, [ax, ay, az], poseKey, t, true);
+    bone.rotation.x = THREE.MathUtils.lerp(bone.rotation.x, base.at(0) + THREE.MathUtils.clamp(rx, -2.4, 2.4), a);
+    bone.rotation.y = THREE.MathUtils.lerp(bone.rotation.y, base.at(1) + THREE.MathUtils.clamp(ry, -2.2, 2.2), a);
+    bone.rotation.z = THREE.MathUtils.lerp(bone.rotation.z, base.at(2) + THREE.MathUtils.clamp(rz, -2.4, 2.4), a);
+  });
+}
+
+
+
+
 let lastModelFrame = 0, blinkClock = 0;
 function renderModelLoop(now) {
   requestAnimationFrame(renderModelLoop);
-  if (!renderer || !scene || !camera || isLocked || !currentUser || document.hidden || !activeMMD) return;
+  if (!renderer || !scene || !camera || isLocked || !currentUser || document.hidden) return;
   const p = getModelPrefs();
   if (now - lastModelFrame < 1000 / (p.fps || 30)) return;
-  const dt = Math.min(0.05, (now - lastModelFrame) / 1000); lastModelFrame = now; const t = now * 0.001;
-
+  const dt = Math.min(0.05, (now - lastModelFrame) / 1000);
+  lastModelFrame = now;
+  const t = now * 0.001;
   if (activeExpr.timer > 0) { activeExpr.timer -= dt; if (activeExpr.timer <= 0) activeExpr.name = "none"; }
   if (activePoseMode === "idle" && p.randomYawn) {
     if (yawnTimer > 0) yawnTimer -= dt;
     else if ((nextYawnIn -= dt) <= 0) { yawnTimer = 2.6; nextYawnIn = 14 + Math.random() * 10; }
   } else yawnTimer = 0;
-
   blinkClock += dt;
-  const cy = blinkClock % 4.6, bVal = (cy < 0.13 || (cy > 0.24 && cy < 0.36) || (yawnTimer > 0.4 && yawnTimer < 2.2)) ? 1 : 0;
-
-  let pk = p.poses[activePoseMode] || "relaxed";
-  let bb = POSE_PRESETS[pk] || POSE_PRESETS.relaxed;
-  if (pk === "custom") bb = p.customBones;
-  if (pk === "imported" && p.importedPoseData?.bones) bb = p.importedPoseData.bones;
-  const yawnOk = activePoseMode === "idle" && p.randomYawn && (pk === "relaxed" || pk === "sit" || ((pk === "custom" || pk === "imported") && (p.customPoseType === "yawn" || p.customPoseType === "sit")));
-  if (yawnOk && yawnTimer > 0) {
-    pk = "yawn";
-    bb = isSittingPoseActive() ? { ...bb, head: POSE_PRESETS.yawn.head, spine: POSE_PRESETS.yawn.spine, leftUpperArm: POSE_PRESETS.yawn.leftUpperArm, rightUpperArm: POSE_PRESETS.yawn.rightUpperArm, leftLowerArm: POSE_PRESETS.yawn.leftLowerArm, rightLowerArm: POSE_PRESETS.yawn.rightLowerArm } : POSE_PRESETS.yawn;
-  }
-
-  const a = Math.min(1, dt * 9);
-  Object.entries(mmdBoneMap).forEach(([b, bone]) => {
-    const base = mmdBaseRot[b] || Z0;
-    let [ax, ay, az] = bb[b] || Z0;
-    if (b === "leftUpperArm") { ax = -ax; az = pk === "yawn" ? 1.88 : (az + 0.62); }
-    else if (b === "rightUpperArm") { ax = -ax; az = pk === "yawn" ? -1.88 : (az - 0.62); }
-    else if (b === "leftLowerArm" || b === "rightLowerArm") { ax = -ax; az = pk === "yawn" ? (az * 0.4) : az; }
-    else if (b.includes("Leg")) ax = -ax;
-    if (b === "spine") ax += Math.sin(t * 2) * 0.025;
-    if (pk === "relaxed" && b.includes("UpperArm")) az += (b === "leftUpperArm" ? 1 : -1) * Math.sin(t * 2) * 0.035;
-    if (isSittingPoseActive() && b.includes("LowerLeg")) ax -= Math.sin(t * 3.0 + (b === "leftLowerLeg" ? 0 : Math.PI)) * 0.18;
-    if (p.lookAtCursor && b === "head" && !isDraggingModel && pk !== "yawn") { ay += mouseNorm.x * 0.35; ax -= mouseNorm.y * 0.22; }
-    bone.rotation.x = THREE.MathUtils.lerp(bone.rotation.x, base.x + THREE.MathUtils.clamp(ax, -2.4, 2.4), a);
-    bone.rotation.y = THREE.MathUtils.lerp(bone.rotation.y, base.y + THREE.MathUtils.clamp(ay, -2.2, 2.2), a);
-    bone.rotation.z = THREE.MathUtils.lerp(bone.rotation.z, base.z + THREE.MathUtils.clamp(az, -2.4, 2.4), a);
-  });
-
-  const [sx, sy, sz] = p.skirtOffset, sp = p.springPhysics !== false, sit = isSittingPoseActive();
-  dragVelX = THREE.MathUtils.clamp(dragVelX * Math.pow(0.04, dt), -2.5, 2.5);
-  dragVelY = THREE.MathUtils.clamp(dragVelY * Math.pow(0.04, dt), -2.5, 2.5);
-  springBones.forEach((sb) => {
-    const base = sb.bone.userData.baseRot || Z0; let ry = 0;
-    if (sb.kind === "skirt") {
-      const sSign = sb.isLeft ? 1 : (sb.isRight ? -1 : 0);
-      sb.angX = sit ? (sb.isFront ? 0.98 : -0.42) : sx * (sb.isBack ? -1 : 1);
-      ry = sy; sb.angZ = sit ? (sb.isFront ? 0.02 * sSign : -0.14 * sSign) : sz * sSign;
-    } else if (sp) {
-      const w = sb.kind === "hair" ? 0.55 : 0.45;
-      const tz = Math.sin(t * 2.6 + sb.phase) * (sb.kind === "hair" ? 0.075 : 0.03) - dragVelX * w;
-      const tx = Math.cos(t * 2.1 + sb.phase) * (sb.kind === "hair" ? 0.035 : 0.015) + dragVelY * w * (sb.isBack ? -1 : 1);
-      sb.velX = (sb.velX + (tx - sb.angX) * 75 * dt) * Math.exp(-6.5 * dt);
-      sb.velZ = (sb.velZ + (tz - sb.angZ) * 75 * dt) * Math.exp(-6.5 * dt);
-      sb.angX += sb.velX * dt; sb.angZ += sb.velZ * dt;
-    } else { sb.angX = 0; sb.angZ = 0; }
-    sb.bone.rotation.set(base.at(0) + sb.angX, base.at(1) + ry, base.at(2) + sb.angZ);
-  });
-  activeMMD.rotation.z = sp ? THREE.MathUtils.lerp(activeMMD.rotation.z, -dragVelX * 0.06, dt * 10) : 0;
-  activeMMD.rotation.x = sp ? THREE.MathUtils.lerp(activeMMD.rotation.x, dragVelY * 0.05, dt * 10) : 0;
-  activeMMD.position.y = mmdBaseY + Math.max(0, Math.sin(t * 2) * 0.01);
-
-  const d = activeMMD.morphTargetDictionary, inf = activeMMD.morphTargetInfluences;
-  if (d && inf) {
-    if (blinkMorphName && d[blinkMorphName] !== undefined) inf[d[blinkMorphName]] = THREE.MathUtils.lerp(inf[d[blinkMorphName]], bVal, dt * 22);
-    if (yawnMorphName && d[yawnMorphName] !== undefined) inf[d[yawnMorphName]] = THREE.MathUtils.lerp(inf[d[yawnMorphName]], (yawnTimer > 0.3 && yawnTimer < 2.3) ? 0.85 : 0, dt * 8);
-    availableExpressions.forEach((e) => {
-      if (e !== blinkMorphName && e !== yawnMorphName) inf[d[e]] = THREE.MathUtils.lerp(inf[d[e]], e === activeExpr.name ? 1 : (e === p.triggers.idle ? 0.5 : 0), dt * 10);
-    });
-    if (window.tetosLipSyncMorphs) Object.entries(window.tetosLipSyncMorphs).forEach(([k, v]) => { if (d[k] !== undefined) inf[d[k]] = v; });
+  const cy = blinkClock % 4.6, bVal = (cy < 0.13 || (cy > 0.24 && cy < 0.36) || (yawnTimer > 0.4 && yawnTimer < 2.2)) ? 1 : 0, bob = Math.max(0, Math.sin(t * 2) * 0.01);
+  if (modelType === "vrm" && activeVRM) {
+    applyVRMPose(activeVRM, dt, t); updateLightweightPhysics(dt, t); activeVRM.scene.position.y = bob;
+    const em = activeVRM.expressionManager;
+    if (em) {
+      if (blinkMorphName) em.setValue(blinkMorphName, THREE.MathUtils.lerp(em.getValue(blinkMorphName) || 0, bVal, dt * 22));
+      if (yawnMorphName) em.setValue(yawnMorphName, THREE.MathUtils.lerp(em.getValue(yawnMorphName) || 0, (yawnTimer > 0.3 && yawnTimer < 2.3) ? 0.85 : 0, dt * 8));
+      availableExpressions.forEach((e) => { if (e !== blinkMorphName && e !== yawnMorphName) em.setValue(e, THREE.MathUtils.lerp(em.getValue(e) || 0, e === activeExpr.name ? 1 : (e === p.triggers.idle ? 0.5 : 0), dt * 10)); });
+    }
+    activeVRM.update(dt);
+  } else if (modelType === "mmd" && activeMMD) {
+    applyMMDPose(dt, t); updateLightweightPhysics(dt, t); activeMMD.position.y = mmdBaseY + bob;
+    const d = activeMMD.morphTargetDictionary, inf = activeMMD.morphTargetInfluences;
+    if (d && inf) {
+      if (blinkMorphName && d[blinkMorphName] !== undefined) inf[d[blinkMorphName]] = THREE.MathUtils.lerp(inf[d[blinkMorphName]], bVal, dt * 22);
+      if (yawnMorphName && d[yawnMorphName] !== undefined) inf[d[yawnMorphName]] = THREE.MathUtils.lerp(inf[d[yawnMorphName]], (yawnTimer > 0.3 && yawnTimer < 2.3) ? 0.85 : 0, dt * 8);
+      availableExpressions.forEach((e) => { if (e !== blinkMorphName && e !== yawnMorphName) inf[d[e]] = THREE.MathUtils.lerp(inf[d[e]], e === activeExpr.name ? 1 : (e === p.triggers.idle ? 0.5 : 0), dt * 10); });
+    }
   }
   renderer.render(scene, camera);
 }
 requestAnimationFrame(renderModelLoop);
-// === PLUGIN 2: MODEL LOADER (PART 4: UI & HOOKS) ===
-const MORPH_EN = { "まばたき": "Blink", "笑い": "Smile Eyes", "ウィンク": "Wink L", "ウィンク右": "Wink R", "なごみ": "Calm Eyes", "はぅ": "Flustered", "びっくり": "Surprised", "じと目": "Stare", "怒り": "Angry", "困る": "Worried", "真面目": "Serious", "にこり": "Gentle", "あ": "Mouth: A", "い": "Mouth: I", "う": "Mouth: U", "え": "Mouth: E", "お": "Mouth: O", "ワ": "Mouth: Wa", "ω": "Cat Mouth", "にやり": "Smug", "へ": "Frown", "照れ": "Blush", "涙": "Tears" };
-const trMorph = (r) => (!r || r === "none") ? "None" : (MORPH_EN[r] ? `${MORPH_EN[r]} (${r})` : r);
 
 function openModelAdvancedWindow() {
-  document.querySelectorAll(".plat-win").forEach((w) => { if (w.querySelector("#mi-scale")) w.remove(); });
-  const p = getModelPrefs(), px = getStagePixels(), [sx, sy, sz] = p.skirtOffset;
-  const eOpts = ["none", ...availableExpressions].map((e) => `<option value="${escapeHtml(e)}">${escapeHtml(trMorph(e))}</option>`).join("");
-  const pOpts = [["relaxed", "Relaxed Idle"], ["sit", "Sit on Edge"], ["yawn", "Yawn / Stretch"], ["handsBack", "Hands Behind Back"], ["thinking", "Thinking"], ["attention", "Attention"], ["wideStance", "Wide Stance"], ["tpose", "T-Pose"], ["custom", "Custom 3-Axis"], ["imported", "Imported JSON"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
-  const bOpts = [["leftUpperArm", "L Upper Arm"], ["rightUpperArm", "R Upper Arm"], ["leftLowerArm", "L Elbow"], ["rightLowerArm", "R Elbow"], ["leftUpperLeg", "L Thigh"], ["rightUpperLeg", "R Thigh"], ["leftLowerLeg", "L Knee"], ["rightLowerLeg", "R Knee"], ["head", "Head"], ["spine", "Spine"], ["hips", "Hips"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  const p = getModelPrefs(), px = getStagePixels(), [sx, sy, sz] = p.skirtOffset || [-0.22, 0, 0.08];
+  const eOpts = ["none", ...availableExpressions].map((e) => `<option value="${e}">${e}</option>`).join("");
+  const pOpts = [
+    ["relaxed", "Relaxed Idle"], ["sit", "Sit on Edge (Swing + Yawn)"], ["yawn", "Yawn / Stretch"],
+    ["handsBack", "Hands Behind Back"], ["thinking", "Thinking"], ["attention", "Stand at Attention"],
+    ["wideStance", "Wide Confident Stance"], ["tpose", "Default / T-Pose"],
+    ["custom", "Custom 3-Axis Pose"], ["imported", "Premade / Imported JSON Pose"]
+  ].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  const eStat = availableExpressions.length ? `<span style="color:#1b6e1b">(${availableExpressions.length} found${blinkMorphName ? ", blink OK" : ""})</span>` : `<span style="color:#777">(Load model)</span>`;
+  const bonesList = [
+    ["leftUpperArm", "Left Upper Arm"], ["rightUpperArm", "Right Upper Arm"],
+    ["leftLowerArm", "Left Elbow"], ["rightLowerArm", "Right Elbow"],
+    ["leftUpperLeg", "Left Thigh"], ["rightUpperLeg", "Right Thigh"],
+    ["leftLowerLeg", "Left Knee"], ["rightLowerLeg", "Right Knee"],
+    ["leftFoot", "Left Foot"], ["rightFoot", "Right Foot"],
+    ["head", "Head"], ["spine", "Spine"], ["hips", "Hips"]
+  ].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
 
-  const w = openWin("Model Loader — Advanced Settings", `<div style="display:flex;flex-direction:column;gap:6px;font-size:11px">
-    <details open style="background:#fff;border:1px solid #777;padding:5px"><summary style="font-weight:bold;cursor:pointer">1. Load MMD (.pmx / .pmd)</summary><div style="margin-top:4px"><input type="file" id="mi-file" accept=".pmx,.pmd" style="width:100%"><div style="margin-top:4px"><b>Or Model Folder (with tex/):</b></div><input type="file" id="mi-dir" webkitdirectory multiple style="width:100%"><button class="plat-btn" id="mi-unload" style="margin-top:5px;width:100%">Unload / Reset Model</button></div></details>
-    <details open style="background:#fff;border:1px solid #777;padding:5px"><summary style="font-weight:bold;cursor:pointer">2. Size & Physics</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:4px"><label>Size: <b id="mi-sc-lbl">${px}px</b><input type="range" id="mi-scale" min="150" max="350" step="10" value="${px}" style="width:100%"></label><div style="display:flex;flex-wrap:wrap;gap:6px"><label><input type="checkbox" id="mi-look" ${p.lookAtCursor ? "checked" : ""}> Look Cursor</label><label><input type="checkbox" id="mi-phys" ${p.springPhysics !== false ? "checked" : ""}> Bounce</label><label><input type="checkbox" id="mi-yawn" ${p.randomYawn !== false ? "checked" : ""}> Yawn</label><label>FPS:<select id="mi-fps"><option value="30">30</option><option value="60">60</option></select></label></div></div></details>
-    <details style="background:#fff;border:1px solid #777;padding:5px"><summary style="font-weight:bold;cursor:pointer">3. Skirt Anti-Clip</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:3px"><label>X: <input type="range" id="mi-skx" min="-0.6" max="0.4" step="0.02" value="${sx}"></label><label>Y: <input type="range" id="mi-sky" min="-0.5" max="0.5" step="0.02" value="${sy}"></label><label>Z: <input type="range" id="mi-skz" min="-0.4" max="0.5" step="0.02" value="${sz}"></label></div></details>
-    <details style="background:#fff;border:1px solid #777;padding:5px"><summary style="font-weight:bold;cursor:pointer">4. Expressions (${availableExpressions.length})</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:4px"><button class="plat-btn" id="mi-test-expr" style="margin:0;padding:1px 6px">Test Face</button><label>Poke: <select id="mi-ex-poke">${eOpts}</select></label><label>Drag: <select id="mi-ex-drag">${eOpts}</select></label><label>Login: <select id="mi-ex-login">${eOpts}</select></label><label>Idle: <select id="mi-ex-idle">${eOpts}</select></label></div></details>
-    <details style="background:#fff;border:1px solid #777;padding:5px"><summary style="font-weight:bold;cursor:pointer">5. Poses & 3-Axis Poser</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:4px"><label>Idle: <select id="mi-po-idle">${pOpts}</select></label><label>Poke: <select id="mi-po-poke">${pOpts}</select></label><label>Drag: <select id="mi-po-drag">${pOpts}</select></label><hr><label>Bone: <select id="mi-bsel">${bOpts}</select></label><label>X:<input type="range" id="mi-bx" min="-2.8" max="2.8" step="0.05" value="0"></label><label>Y:<input type="range" id="mi-by" min="-2.8" max="2.8" step="0.05" value="0"></label><label>Z:<input type="range" id="mi-bz" min="-2.8" max="2.8" step="0.05" value="0"></label><textarea id="mi-pjson" rows="2" style="width:100%;font-size:10px">${p.importedPoseData ? JSON.stringify(p.importedPoseData) : ""}</textarea><div style="display:flex;gap:4px"><button class="plat-btn" id="mi-ldp" style="flex:1;margin:0">Load JSON</button><button class="plat-btn" id="mi-exp" style="flex:1;margin:0">Export JSON</button></div></div></details>
-  </div>`, 330);
-
+  const html = [
+    `<div style="display:flex;flex-direction:column;gap:6px;font-size:11px">`,
+    `<details open style="background:#fff;border:1px solid #777;padding:5px 6px"><summary style="font-weight:bold;cursor:pointer">1. Load Model (.vrm / .pmx / .pmd)</summary><div style="margin-top:5px"><input type="file" id="mi-file" accept=".vrm,.pmx,.pmd" style="width:100%"><div style="margin-top:5px"><b>Or Load Model Folder (with tex/ folder)</b></div><input type="file" id="mi-dir" webkitdirectory multiple style="margin-top:3px;width:100%"><button class="plat-btn" id="mi-unload" style="margin-top:6px;width:100%">Unload / Clear Saved Model</button></div></details>`,
+    `<details open style="background:#fff;border:1px solid #777;padding:5px 6px"><summary style="font-weight:bold;cursor:pointer">2. Size, Physics & Behavior</summary><div style="margin-top:5px;display:flex;flex-direction:column;gap:5px"><label>Size: <b id="mi-sc-lbl">${px}px</b><input type="range" id="mi-scale" min="150" max="350" step="10" value="${px}" style="width:100%"></label><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center"><label><input type="checkbox" id="mi-look" ${p.lookAtCursor ? "checked" : ""}> Look Cursor</label><label><input type="checkbox" id="mi-phys" ${p.springPhysics !== false ? "checked" : ""}> Hair/Skirt Bounce</label><label><input type="checkbox" id="mi-yawn" ${p.randomYawn !== false ? "checked" : ""}> Random Yawn</label><label>FPS: <select id="mi-fps"><option value="30">30</option><option value="60">60</option></select></label></div></div></details>`,
+    `<details style="background:#fff;border:1px solid #777;padding:5px 6px"><summary style="font-weight:bold;cursor:pointer">3. Skirt 3-Axis Flare (Anti-Clip)</summary><div style="margin-top:5px;display:flex;flex-direction:column;gap:4px"><label style="display:flex;justify-content:space-between"><span>X (Front/Back): <b id="mi-skx-v">${sx.toFixed(2)}</b></span><input type="range" id="mi-skx" min="-0.6" max="0.4" step="0.02" value="${sx}" style="width:140px"></label><label style="display:flex;justify-content:space-between"><span>Y (Twist): <b id="mi-sky-v">${sy.toFixed(2)}</b></span><input type="range" id="mi-sky" min="-0.5" max="0.5" step="0.02" value="${sy}" style="width:140px"></label><label style="display:flex;justify-content:space-between"><span>Z (Side Flare): <b id="mi-skz-v">${sz.toFixed(2)}</b></span><input type="range" id="mi-skz" min="-0.4" max="0.5" step="0.02" value="${sz}" style="width:140px"></label></div></details>`,
+    `<details style="background:#fff;border:1px solid #777;padding:5px 6px"><summary style="font-weight:bold;cursor:pointer">4. Expressions ${eStat}</summary><div style="margin-top:5px;display:flex;flex-direction:column;gap:4px"><div style="display:flex;justify-content:flex-end"><button class="plat-btn" id="mi-test-expr" style="padding:1px 6px;font-size:10px">Test Face</button></div><label style="display:flex;justify-content:space-between">When Poke: <select id="mi-ex-poke">${eOpts}</select></label><label style="display:flex;justify-content:space-between">When Drag: <select id="mi-ex-drag">${eOpts}</select></label><label style="display:flex;justify-content:space-between">On Login: <select id="mi-ex-login">${eOpts}</select></label><label style="display:flex;justify-content:space-between">Idle Face: <select id="mi-ex-idle">${eOpts}</select></label></div></details>`,
+    `<details style="background:#fff;border:1px solid #777;padding:5px 6px"><summary style="font-weight:bold;cursor:pointer">5. Pose Mode (VRM & MMD)</summary><div style="margin-top:5px;display:flex;flex-direction:column;gap:4px"><label style="display:flex;justify-content:space-between">Idle Pose: <select id="mi-po-idle">${pOpts}</select></label><label style="display:flex;justify-content:space-between">When Poke: <select id="mi-po-poke">${pOpts}</select></label><label style="display:flex;justify-content:space-between">When Drag: <select id="mi-po-drag">${pOpts}</select></label></div></details>`,
+    `<details style="background:#eee;border:1px solid #777;padding:5px 6px"><summary style="font-weight:bold;cursor:pointer">6. Custom / Premade Pose JSON & 3-Axis Poser</summary><div style="margin-top:6px;display:flex;flex-direction:column;gap:5px"><label style="display:flex;justify-content:space-between">Pose Behavior: <select id="mi-custom-type"><option value="standard">Standard Standing</option><option value="sit">Sit on Edge (Hang Legs)</option><option value="yawn">Random Idle / Yawn</option></select></label><label style="display:flex;justify-content:space-between">Bone: <select id="mi-bone-sel">${bonesList}</select></label><label style="display:flex;justify-content:space-between">X: <input type="range" id="mi-bx" min="-2.8" max="2.8" step="0.05" value="0" style="width:170px"></label><label style="display:flex;justify-content:space-between">Y: <input type="range" id="mi-by" min="-2.8" max="2.8" step="0.05" value="0" style="width:170px"></label><label style="display:flex;justify-content:space-between">Z: <input type="range" id="mi-bz" min="-2.8" max="2.8" step="0.05" value="0" style="width:170px"></label><textarea id="mi-pose-json" rows="3" style="width:100%;font-family:monospace;font-size:10px">${p.importedPoseData ? JSON.stringify(p.importedPoseData) : ""}</textarea><div style="display:flex;gap:4px"><button class="plat-btn" id="mi-load-pose" style="flex:1">Load Pose JSON</button><button class="plat-btn" id="mi-export-pose" style="flex:1">Export Current</button></div></div></details>`,
+    `</div>`
+  ].join("");
+  const w = openWin("Model Import — Advanced Settings", html, 335);
   w.querySelector("#mi-fps").value = String(p.fps || 30);
-  ["skx", "sky", "skz"].forEach((id, i) => w.querySelector("#mi-" + id).oninput = (e) => { p.skirtOffset[i] = Number(e.target.value); saveAccounts(); });
-  ["poke", "drag", "login", "idle"].forEach((k) => { const s = w.querySelector("#mi-ex-" + k); s.value = p.triggers[k] || "none"; s.onchange = () => { p.triggers[k] = s.value; saveAccounts(); triggerExpression(s.value, 1.8); }; });
-  ["idle", "poke", "drag"].forEach((k) => { const s = w.querySelector("#mi-po-" + k); s.value = p.poses[k] || "relaxed"; s.onchange = () => { p.poses[k] = s.value; activePoseMode = k; clampStagePosition(); saveAccounts(); }; });
+  const ct = w.querySelector("#mi-custom-type");
+  ct.value = p.customPoseType || "standard";
+  ct.onchange = () => { p.customPoseType = ct.value; clampStagePosition(); saveAccounts(); };
 
-  const bs = w.querySelector("#mi-bsel"), bx = w.querySelector("#mi-bx"), by = w.querySelector("#mi-by"), bz = w.querySelector("#mi-bz");
-  const syncB = () => { const a = p.customBones[bs.value] || Z0; bx.value = a.at(0); by.value = a.at(1); bz.value = a.at(2); };
-  syncB(); bs.onchange = syncB;
-  [bx, by, bz].forEach((sl, i) => sl.oninput = () => { if (!p.customBones[bs.value]) p.customBones[bs.value] = Array(3).fill(0); p.customBones[bs.value][i] = Number(sl.value); p.poses.idle = "custom"; w.querySelector("#mi-po-idle").value = "custom"; activePoseMode = "idle"; clampStagePosition(); saveAccounts(); });
+  ["skx", "sky", "skz"].forEach((id, i) => {
+    const el = w.querySelector("#mi-" + id), lb = w.querySelector("#mi-" + id + "-v");
+    el.oninput = () => { const v = Number(el.value); lb.textContent = v.toFixed(2); p.skirtOffset[i] = v; saveAccounts(); };
+  });
 
-  w.querySelector("#mi-test-expr").onclick = () => availableExpressions.length && triggerExpression(p.triggers.poke !== "none" ? p.triggers.poke : availableExpressions.at(0), 2);
-  w.querySelector("#mi-scale").oninput = (e) => { p.stagePx = Number(e.target.value); w.querySelector("#mi-sc-lbl").textContent = getStagePixels() + "px"; applyStageSize(getStagePixels()); saveAccounts(); };
+  const bs = w.querySelector("#mi-bone-sel"), bx = w.querySelector("#mi-bx"), by = w.querySelector("#mi-by"), bz = w.querySelector("#mi-bz");
+  const syncSl = () => { const a = p.customBones[bs.value] || Z0; bx.value = a.at(0); by.value = a.at(1); bz.value = a.at(2); };
+  syncSl();
+  bs.onchange = syncSl;
+  [bx, by, bz].forEach((sl, i) => {
+    sl.oninput = () => {
+      if (!p.customBones[bs.value]) p.customBones[bs.value] = new Array(3).fill(0);
+      p.customBones[bs.value][i] = Number(sl.value);
+      p.poses.idle = "custom";
+      w.querySelector("#mi-po-idle").value = "custom";
+      clearTimeout(posePreviewTimer);
+      activePoseMode = "idle";
+      clampStagePosition();
+      saveAccounts();
+    };
+  });
+
+  ["poke", "drag", "login", "idle"].forEach((k) => {
+    const s = w.querySelector("#mi-ex-" + k);
+    if (s) { s.value = p.triggers[k] || "none"; s.onchange = () => { p.triggers[k] = s.value; saveAccounts(); triggerExpression(s.value, 1.8); }; }
+  });
+
+  w.querySelector("#mi-test-expr").onclick = () => {
+    if (!availableExpressions.length) { alert("No facial morphs found."); return; }
+    triggerExpression(p.triggers.poke !== "none" ? p.triggers.poke : availableExpressions.at(0), 2.2);
+  };
+
+  ["idle", "poke", "drag"].forEach((k) => {
+    const s = w.querySelector("#mi-po-" + k);
+    if (s) {
+      const sv = p.poses[k];
+      s.value = (POSE_PRESETS[sv] || sv === "custom" || sv === "imported") ? sv : "relaxed";
+      s.onchange = () => {
+        p.poses[k] = s.value;
+        activePoseMode = k;
+        clampStagePosition();
+        saveAccounts();
+        clearTimeout(posePreviewTimer);
+        if (k !== "idle") posePreviewTimer = setTimeout(() => { if (!isDraggingModel) { activePoseMode = "idle"; clampStagePosition(); } }, 2000);
+      };
+    }
+  });
+
+  w.querySelector("#mi-scale").oninput = (e) => { p.stagePx = Number(e.target.value); const v = getStagePixels(); w.querySelector("#mi-sc-lbl").textContent = v + "px"; applyStageSize(v); saveAccounts(); };
   w.querySelector("#mi-look").onchange = (e) => { p.lookAtCursor = e.target.checked; saveAccounts(); };
   w.querySelector("#mi-phys").onchange = (e) => { p.springPhysics = e.target.checked; saveAccounts(); };
   w.querySelector("#mi-yawn").onchange = (e) => { p.randomYawn = e.target.checked; saveAccounts(); };
   w.querySelector("#mi-fps").onchange = (e) => { p.fps = Number(e.target.value); saveAccounts(); };
 
   const hFiles = async (fl) => {
-    const fs = Array.from(fl), m = fs.find((f) => /\.(pmx|pmd)$/i.test(f.name));
-    if (!m) return alert("No .pmx or .pmd file found.");
+    const fs = Array.from(fl), m = fs.find((f) => /\.(vrm|pmx|pmd)$/i.test(f.name));
+    if (!m) { alert("No .vrm, .pmx, or .pmd found."); return; }
     const mb = await m.arrayBuffer(), ex = {};
     for (const f of fs) if (f !== m) { const b = await f.arrayBuffer(); ex[(f.webkitRelativePath || f.name).replace(/^[^/]+\//, "").replace(/\\/g, "/").toLowerCase().trim()] = b; ex[f.name.toLowerCase().trim()] = b; }
     await saveUserModel(currentUser.name, { fileName: m.name, mainBuffer: mb, extraFiles: ex });
@@ -1696,100 +2009,110 @@ function openModelAdvancedWindow() {
   };
   w.querySelector("#mi-file").onchange = (e) => hFiles(e.target.files);
   w.querySelector("#mi-dir").onchange = (e) => hFiles(e.target.files);
-  w.querySelector("#mi-unload").onclick = async () => { await saveUserModel(currentUser.name, null); p.enabled = false; saveAccounts(); destroyModelStage(); w.remove(); openModelAdvancedWindow(); };
-  w.querySelector("#mi-ldp").onclick = () => { try { const pr = JSON.parse(w.querySelector("#mi-pjson").value); if (!pr.bones) throw 0; p.importedPoseData = pr; p.poses.idle = "imported"; activePoseMode = "idle"; clampStagePosition(); saveAccounts(); } catch { alert("Invalid JSON"); } };
-  w.querySelector("#mi-exp").onclick = () => { const pr = p.poses.idle === "custom" ? p.customBones : (POSE_PRESETS[p.poses.idle] || p.customBones); w.querySelector("#mi-pjson").value = JSON.stringify({ name: "Pose", bones: pr }); };
-}
 
-async function ensureDefaultTetoLoaded() {
-  if (activeMMD || !currentUser) return;
-  try {
-    const saved = await loadUserModel(currentUser.name);
-    if (saved) return mountModelFromDB();
-    const res = await fetch(DEFAULT_TETO_URL);
-    if (!res.ok) return;
-    await saveUserModel(currentUser.name, { fileName: "Kasane Teto Voicepeak v1.0 (Default) PMX v1.0 (No SPH).pmx", baseUrl: "./TetoVoicePeak/", mainBuffer: await res.arrayBuffer(), extraFiles: {} });
-    await mountModelFromDB();
-  } catch {}
+  w.querySelector("#mi-unload").onclick = async () => { await saveUserModel(currentUser.name, null); p.enabled = false; saveAccounts(); destroyModelStage(); w.remove(); openModelAdvancedWindow(); };
+  w.querySelector("#mi-load-pose").onclick = () => {
+    try {
+      const pr = JSON.parse(w.querySelector("#mi-pose-json").value);
+      if (!pr.bones) throw new Error("Missing 'bones'");
+      p.importedPoseData = pr; p.poses.idle = "imported"; clearTimeout(posePreviewTimer); activePoseMode = "idle"; clampStagePosition(); saveAccounts();
+      alert("Loaded pose: " + (pr.name || "Premade Pose"));
+    } catch (e) { alert("Invalid Pose JSON: " + e.message); }
+  };
+  w.querySelector("#mi-export-pose").onclick = () => {
+    const pr = p.poses.idle === "custom" ? p.customBones : (POSE_PRESETS[p.poses.idle] || p.customBones);
+    w.querySelector("#mi-pose-json").value = JSON.stringify({ name: "Exported Pose", bones: pr }, null, 2);
+  };
 }
 
 const prevOpenPlugins = openPluginsWindow;
 openPluginsWindow = function() {
   prevOpenPlugins();
-  const wins = desktop.querySelectorAll(".plat-win"), body = wins.item(wins.length - 1)?.querySelector(".plat-body");
+  const wins = desktop.querySelectorAll(".plat-win"), body = wins[wins.length - 1]?.querySelector(".plat-body");
   if (!body) return;
   const p = getModelPrefs(), card = document.createElement("div");
   card.style.marginTop = "8px";
-  card.innerHTML = `<div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #777;padding:8px"><div style="flex:1"><div style="font-weight:bold">Model Loader</div><div style="font-size:11px;color:#444">3D MMD Mascot (.pmx / .pmd)</div></div><label style="font-weight:bold;display:flex;align-items:center;gap:4px"><input type="checkbox" id="mi-on" ${p.enabled ? "checked" : ""}> On</label></div><div style="background:#fff;border:1px solid #777;border-top:none;padding:6px 8px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:11px;color:#555">MMD-only engine</span><button class="plat-btn" id="mi-adv-btn" style="margin:0">Advanced...</button></div>`;
+  card.innerHTML = `<div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #777;padding:8px"><div style="flex:1"><div style="font-weight:bold">Model Import</div><div style="font-size:11px;color:#444">3D Mascot (.vrm & .pmx/.pmd)</div></div><label style="font-weight:bold;display:flex;align-items:center;gap:4px"><input type="checkbox" id="mi-on" ${p.enabled ? "checked" : ""}> On</label></div><div style="background:#fff;border:1px solid #777;border-top:none;padding:6px 8px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:11px;color:#555">1-model PC safety cap</span><button class="plat-btn" id="mi-adv-btn">Advanced...</button></div>`;
   body.appendChild(card);
   card.querySelector("#mi-on").onchange = async (e) => { p.enabled = e.target.checked; saveAccounts(); if (p.enabled) await ensureDefaultTetoLoaded(); else destroyModelStage(); };
   card.querySelector("#mi-adv-btn").onclick = openModelAdvancedWindow;
 };
-
 const miPrevLoad = loadUserSession;
 loadUserSession = function(a) { miPrevLoad(a); mountModelFromDB(); };
 const miPrevAuth = showAuthScreen;
-showAuthScreen = function(l = false) { miPrevAuth(l); if (!l) destroyModelStage(); };
-
-document.head.appendChild(fav);
-
-  // === ENABLE HELP BALLOON TOOLTIPS ===
-(() => {
-  const getBalloonTip = (el) => {
-    if (!el) return "";
-    if (el.id === "trash-icon" || el.closest("#trash-icon")) return "Trash: Drag files or folders here to throw them away. Double-click to open or empty.";
-    if (el.closest(".desk-item")) return "Desktop Item: Double-click to open, drag to move, or right-click for Info & Labels.";
-    if (el.classList.contains("plat-close")) return "Close Box: Click here to close this window.";
-    if (el.classList.contains("plat-zoom")) return "Zoom Box: Click to expand or restore this window.";
-    if (el.closest(".plat-title")) return "Title Bar: Drag to move this window, or double-click to zoom.";
-    if (el.closest("#menubar")) return "Menu Bar: Click a menu title to open commands for TetOS.";
-    if (el.id === "desktop") return "Desktop: Drag to select icons, or right-click to create folders and shortcuts.";
-    return "";
-  };
-
-  document.addEventListener("mousemove", (e) => {
-    if (!balloonsOn) { balloon.style.display = "none"; return; }
-    const tip = getBalloonTip(e.target);
-    if (!tip) { balloon.style.display = "none"; return; }
-    balloon.textContent = tip;
-    balloon.style.display = "block";
-    balloon.style.left = Math.min(window.innerWidth - 215, e.clientX + 14) + "px";
-    balloon.style.top = Math.min(window.innerHeight - 60, e.clientY + 14) + "px";
+showAuthScreen = function(l = false) { miPrevAuth(l); if (!l) destroyModelStage(); }
+const _origOpenModelAdv = openModelAdvancedWindow;
+openModelAdvancedWindow = function() {
+  document.querySelectorAll(".plat-win").forEach((win) => {
+    if (win.querySelector("#mi-scale")) win.remove();
   });
+  _origOpenModelAdv();
+  const wins = document.querySelectorAll(".plat-win");
 
-  document.addEventListener("mouseleave", () => { balloon.style.display = "none"; });
-})();
-// === 3. LOCALSTORAGE QUOTA PROTECTION ===
-(() => {
-  let quotaWarned = false;
-  saveAccounts = function() {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(accounts));
-      quotaWarned = false;
-    } catch (err) {
-      if (!quotaWarned) {
-        quotaWarned = true;
-        openWin("Storage Full", "Browser storage (~5 MB) is full! Use smaller images for profile pictures/custom icons, or delete unused files so changes can save.", 310);
-      }
-    }
-  };
 
-  // Auto-trim old images in local TetoChan if storage fills up
-  const origSetItem = Storage.prototype.setItem;
-  Storage.prototype.setItem = function(k, v) {
-    try {
-      origSetItem.call(this, k, v);
-    } catch (e) {
-      if (k === TC_KEY && Array.isArray(tcPosts)) {
-        tcPosts.forEach((p) => { if (p.img) p.img = ""; });
-        try { origSetItem.call(this, k, JSON.stringify(tcPosts)); } catch {}
-      } else {
-        throw e;
+  const codeBtn = document.createElement("button");
+  codeBtn.id = "mi-export-code";
+  codeBtn.className = "plat-btn";
+  codeBtn.style.flex = "1";
+  codeBtn.textContent = "Export Code";
+  expBtn.parentNode.appendChild(codeBtn);
+
+  codeBtn.onclick = () => {
+    const p = getModelPrefs();
+    const src = p.poses.idle === "custom" ? p.customBones : (POSE_PRESETS[p.poses.idle] || p.customBones);
+    const clean = {};
+    Object.entries(src).forEach(([k, v]) => {
+      if (Array.isArray(v) && (v[0] !== 0 || v[1] !== 0 || v[2] !== 0)) {
+        clean[k] = v.map((n) => Number(n.toFixed(2)));
       }
-    }
+    });
+    const codeSnippet = `// Posed on: ${modelType || "unknown"} | Behavior: ${p.customPoseType || "standard"}\nmyNewPose: ${JSON.stringify(clean)},`;
+    const ta = w.querySelector("#mi-pose-json");
+    ta.value = codeSnippet;
+    ta.select();
+    navigator.clipboard?.writeText(codeSnippet).catch(() => {});
   };
+};
+
+const DEFAULT_TETO_URL = "./TetoVoicePeak/Kasane%20Teto%20Voicepeak%20v1.0%20%28Default%29%20PMX%20v1.0%20%28No%20SPH%29.pmx";
+
+async function ensureDefaultTetoLoaded() {
+  if (typeof activeMMD !== "undefined" && activeMMD) return;
+  if (!currentUser) return;
+  try {
+    const saved = await loadUserModel(currentUser.name);
+    if (saved) {
+      await mountModelFromDB();
+      return;
+    }
+    const response = await fetch(DEFAULT_TETO_URL);
+    if (!response.ok) throw new Error("Default model returned HTTP " + response.status);
+    const mainBuffer = await response.arrayBuffer();
+        await saveUserModel(currentUser.name, {
+      fileName: "Kasane Teto Voicepeak v1.0 (Default) PMX v1.0 (No SPH).pmx",
+      baseUrl: "./TetoVoicePeak/",
+      mainBuffer,
+      extraFiles: {}
+    });
+
+
+    await mountModelFromDB();
+  } catch (e) {
+    console.warn("Default Voicepeak Teto auto-load skipped:", e);
+  }
+}
+
+setTimeout(() => {
+  const prefs = typeof getModelPrefs === "function" ? getModelPrefs() : null;
+  if (prefs && prefs.enabled) ensureDefaultTetoLoaded();
+}, 600);
+document.addEventListener("change", (e) => {
+  if (e.target && e.target.id === "mi-enabled-chk" && e.target.checked) {
+    setTimeout(ensureDefaultTetoLoaded, 150);
+  }
+});
 })();
-})();
+
 </script>
 </body>
 </html>
