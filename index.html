@@ -1,0 +1,1795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>TetOS 4.1</title>
+   <script>
+    const cdn = "https://esm.sh";
+    const im = document.createElement("script");
+    im.type = "importmap";
+    im.textContent = JSON.stringify({
+      imports: {
+        "three": cdn + "/three@0.170.0",
+        "three/addons/": cdn + "/three@0.170.0/examples/jsm/",
+        "mmd-parser": cdn + "/mmd-parser@1.0.4"
+      }
+    });
+    document.head.appendChild(im);
+  </script>
+  <script>
+    const ammoScript = document.createElement("script");
+    ammoScript.src = "https://cdn.jsdelivr.net" + "/gh/kripken/ammo.js@HEAD/builds/ammo.wasm.js";
+    document.head.appendChild(ammoScript);
+  </script>
+
+
+  <style>
+    * { box-sizing: border-box; user-select: none; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #000000; display: flex; align-items: center; justify-content: center; font-family: "Charcoal", "Geneva", Arial, sans-serif; font-size: 12px; color: #000; }
+    #monitor-frame { position: relative; width: min(100vw, calc(100vh * 4 / 3)); height: min(100vh, calc(100vw * 3 / 4)); background: #c2c2c2; overflow: hidden; }
+    #monitor-frame.pattern-active { background: #626996 url("256.png") 0 22px / auto calc((100% - 22px) / 4) round; }
+    #monitor-frame.no-fx * { box-shadow: none !important; transition: none !important; }
+    #boot-overlay { position: absolute; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; background: inherit; }
+    #boot-overlay.done { display: none; pointer-events: none; }
+    .boot-wrap { position: relative; display: inline-flex; justify-content: center; }
+    #boot-screen-img { display: block; max-width: 85%; max-height: 85%; }
+    .boot-bottom { position: absolute; bottom: 8%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: 80%; }
+    .boot-bottom img { max-width: 100%; height: auto; }
+    #starting-text-img { display: none; }
+    .track { display: none; width: 210px; height: 12px; background: #ccc; border: 1px solid #555; border-right-color: #fff; border-bottom-color: #fff; outline: 1px solid #222; overflow: hidden; }
+    .fill { width: 0%; height: 100%; background: linear-gradient(to bottom, #7d7dc9 0%, #4b4b9c 35%, #37377d 100%); border-right: 1px solid #1d1d4d; transition: width 2s linear; }
+    #power-overlay { position: absolute; inset: 0; background: #000; color: #ff8c00; z-index: 10000; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-size: 15px; font-weight: bold; }
+    #power-overlay.active { display: flex; }
+    #menubar { position: absolute; top: 0; left: 0; right: 0; height: 22px; z-index: 5000; background: #dedede; border-top: 1px solid #fff; border-bottom: 1px solid #6e6e6e; box-shadow: inset 0 -1px 0 #b5b5b5; display: none; align-items: center; justify-content: space-between; padding: 0 8px; }
+    #menubar.visible { display: flex; }
+    .menu-left, .menu-right { display: flex; align-items: center; height: 100%; font-weight: bold; }
+    .menu-right { gap: 10px; }
+    .menu-item { position: relative; height: 100%; display: flex; align-items: center; padding: 0 8px; cursor: default; }
+    .menu-item:hover, .menu-item.open { background: #335599; color: #fff; }
+    .dropdown, #ctx-menu { display: none; position: absolute; min-width: 175px; background: #dedede; color: #000; border: 1px solid #555; box-shadow: 2px 2px 0 rgba(0,0,0,0.3); padding: 2px 0; z-index: 6000; }
+    .dropdown { top: 21px; left: -1px; }
+    #ctx-menu { z-index: 9500; }
+    .menu-item.open .dropdown, #ctx-menu.open { display: block; }
+    .drop-item { padding: 3px 12px 3px 18px; font-weight: bold; white-space: nowrap; display: flex; justify-content: space-between; align-items: center; position: relative; }
+    .drop-item:not(.disabled):hover { background: #335599; color: #fff; }
+    .drop-item.disabled { color: #7f7f7f; text-shadow: 1px 1px 0 #f4f4f4; }
+    .drop-item.checked::before { content: "✓"; position: absolute; left: 5px; font-size: 11px; }
+    .drop-item.sub::after { content: "▸"; margin-left: 14px; font-size: 10px; }
+    .drop-sep { height: 1px; background: #999; border-bottom: 1px solid #fff; margin: 3px 0; }
+    .v-sep { width: 1px; height: 14px; background: #999; border-right: 1px solid #fff; }
+    #desktop { position: relative; width: 100%; height: calc(100% - 22px); margin-top: 22px; overflow: hidden; }
+    #marquee { position: absolute; border: 1px dashed #fff; background: rgba(255,255,255,0.18); pointer-events: none; display: none; z-index: 4000; }
+    .desk-item { position: absolute; width: 86px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px; }
+    .desk-item.drop-hover { outline: 2px solid #fff; background: rgba(51,85,153,0.45); }
+    .folder-svg { width: 42px; height: 32px; background: var(--lbl, #8fb4e8); border: 1px solid #111; border-radius: 0 3px 2px 2px; position: relative; box-shadow: 1px 1px 0 rgba(0,0,0,0.4); }
+    .folder-svg::before { content: ""; position: absolute; top: -5px; left: -1px; width: 18px; height: 5px; background: var(--lbl, #8fb4e8); border: 1px solid #111; border-bottom: none; border-radius: 2px 2px 0 0; }
+    .file-svg { width: 34px; height: 40px; background: #fff; border: 1px solid #111; box-shadow: 1px 1px 0 rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; color: #335599; position: relative; }
+    .file-svg::after { content: ""; position: absolute; top: -1px; right: -1px; width: 8px; height: 8px; background: #ccc; border-left: 1px solid #111; border-bottom: 1px solid #111; }
+    .trash-svg { width: 32px; height: 38px; background: linear-gradient(90deg, #bbb 0%, #eee 40%, #999 100%); border: 1px solid #111; border-radius: 2px 2px 4px 4px; position: relative; box-shadow: 1px 1px 0 rgba(0,0,0,0.4); }
+    .trash-svg::before { content: ""; position: absolute; top: -5px; left: -3px; width: 36px; height: 4px; background: #ddd; border: 1px solid #111; }
+    .trash-svg.full::after { content: "▲"; position: absolute; top: -9px; left: 9px; font-size: 10px; color: #fff; text-shadow: 0 0 2px #000; }
+    .desk-label { background: #fff; padding: 1px 4px; font-size: 11px; text-align: center; word-break: break-word; }
+    .desk-item.selected .folder-svg, .desk-item.selected .file-svg, .desk-item.selected .trash-svg { filter: brightness(0.78); }
+    .desk-item.selected .desk-label { background: #335599; color: #fff; }
+    #desktop.view-buttons .desk-item { background: #dedede; border: 1px solid #555; box-shadow: 1px 1px 0 #000; width: 96px; padding: 6px; }
+    #desktop.view-list .desk-item { flex-direction: row; width: 220px; background: rgba(255,255,255,0.88); border: 1px solid #555; padding: 3px 6px; gap: 8px; }
+    .plat-win { position: absolute; background: #dedede; border: 1px solid #222; box-shadow: 2px 2px 0 rgba(0,0,0,0.35); min-width: 260px; z-index: 2000; display: flex; flex-direction: column; }
+    .plat-win.maximized { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; }
+    .plat-title { height: 20px; flex-shrink: 0; background: repeating-linear-gradient(to bottom, #fff 0, #fff 1px, #999 1px, #999 2px); border-bottom: 1px solid #555; display: flex; align-items: center; justify-content: space-between; padding: 0 5px; }
+    .plat-close, .plat-zoom { width: 12px; height: 12px; background: #dedede; border: 1px solid #222; box-shadow: inset 1px 1px 0 #fff; position: relative; }
+    .plat-zoom::after { content: ""; position: absolute; top: 0; left: 0; width: 6px; height: 6px; border-right: 1px solid #222; border-bottom: 1px solid #222; }
+    .plat-ttext { background: #dedede; padding: 0 6px; font-weight: bold; font-size: 11px; }
+    .plat-body { padding: 12px; background: #ededed; font-size: 12px; line-height: 1.45; flex: 1; display: flex; flex-direction: column; overflow: auto; }
+    .plat-btn { margin-top: 8px; padding: 3px 12px; background: #dedede; border: 1px solid #222; box-shadow: inset 1px 1px 0 #fff; font-family: inherit; font-weight: bold; }
+    .plat-input { width: 100%; padding: 3px 5px; border: 1px solid #555; background: #fff; font-family: inherit; margin-top: 6px; user-select: text; }
+    .txt-area { width: 100%; flex: 1; min-height: 190px; border: 1px solid #555; background: #fff; padding: 6px; font-family: "Courier New", monospace; font-size: 12px; resize: none; user-select: text; }
+    .folder-grid { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 14px; flex: 1; min-height: 130px; background: #fff; border: 1px solid #777; padding: 10px; }
+    .f-child { width: 74px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 11px; cursor: pointer; }
+    .qt-frame { flex: 1; display: flex; flex-direction: column; background: linear-gradient(180deg, #dcdcdc 0%, #b4b4b4 100%); padding: 6px 8px 10px 8px; border-top: 1px solid #fff; }
+    .qt-screen { flex: 1; min-height: 140px; background: #000; border: 2px inset #666; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .qt-scrub-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; background: #e6e6e6; border: 1px inset #888; padding: 2px 6px; flex-shrink: 0; }
+    .qt-scrub { flex: 1; height: 6px; accent-color: #4b4b9c; }
+    .qt-deck { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; padding: 4px 6px; background: linear-gradient(180deg, #ececec 0%, #bdbdbd 100%); border: 1px solid #777; border-radius: 0 0 12px 12px; flex-shrink: 0; }
+    .qt-btns { display: flex; gap: 4px; align-items: center; }
+    .qt-cbtn { width: 24px; height: 24px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff, #b0b0b0); border: 1px solid #555; font-size: 9px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+    .qt-cbtn.play { width: 30px; height: 30px; font-size: 11px; }
+    .web-bar { display: flex; gap: 4px; padding: 5px; background: #d4d4d4; border-bottom: 1px solid #777; align-items: center; flex-shrink: 0; }
+    .web-url { flex: 1; padding: 2px 5px; border: 1px solid #555; background: #fff; font-family: inherit; font-size: 11px; user-select: text; }
+    .web-page { flex: 1; background: #fff; padding: 14px; min-height: 250px; overflow-y: auto; font-family: "Times New Roman", Georgia, serif; user-select: text; }
+    .g-logo { font-size: 32px; font-weight: bold; letter-spacing: -1px; margin-bottom: 10px; }
+    .g-link { color: #0000cc; text-decoration: underline; cursor: pointer; font-weight: bold; font-size: 13px; }
+    #balloon { position: fixed; background: #ffffcc; border: 1px solid #000; border-radius: 8px; padding: 5px 9px; font-size: 11px; pointer-events: none; display: none; z-index: 8000; max-width: 200px; }
+  </style>
+</head>
+<body>
+  <div id="monitor-frame">
+    <div id="boot-overlay">
+      <div class="boot-wrap">
+        <img id="boot-screen-img" src="Boot Screen.png" alt="TetOS 4.1" />
+        <div class="boot-bottom">
+          <img id="welcome-text-img" src="Welcome Text.png" alt="Welcome to Teto Territory" />
+          <img id="starting-text-img" src="Starting Text.png" alt="Starting Up TetOS" />
+          <div class="track" id="track"><div class="fill" id="fill"></div></div>
+        </div>
+      </div>
+    </div>
+    <div id="power-overlay"></div>
+    <div id="menubar">
+      <div class="menu-left" id="menu-left"></div>
+      <div class="menu-right"><span id="clock">6:20 PM</span><div class="v-sep"></div><span>Finder</span></div>
+    </div>
+    <div id="desktop">
+      <div id="marquee"></div>
+      <div class="desk-item" id="trash-icon" style="right:18px;bottom:16px">
+        <div class="trash-svg" id="trash-gfx"></div>
+        <div class="desk-label">Trash</div>
+      </div>
+    </div>
+    <div id="ctx-menu"></div>
+  </div>
+  <div id="balloon"></div>
+  <input type="file" id="import-picker" accept=".txt,.png,.jpg,.jpeg,.gif,.mp3,.mp4,.wav" style="display:none" />
+  <input type="file" id="bg-picker" accept=".png,.jpg,.jpeg,.gif" style="display:none" />
+  <script>
+    const frame = document.getElementById("monitor-frame"), desktop = document.getElementById("desktop"), marquee = document.getElementById("marquee"), balloon = document.getElementById("balloon"), ctxMenu = document.getElementById("ctx-menu");
+    const importPicker = document.getElementById("import-picker"), bgPicker = document.getElementById("bg-picker"), trashIcon = document.getElementById("trash-icon"), trashGfx = document.getElementById("trash-gfx");
+    let items = [], trash = [], clipboard = null, count = 0, topZ = 2000, balloonsOn = false, ctxPos = { x: 40, y: 40 }, activeQT = null, frameDelay = 16, lastFrame = 0;
+    const LABELS = ["#8fb4e8", "#e88f9e", "#9ce88f", "#e8d68f", "#c58fe8"];
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[ch]);
+    }
+
+    function throttle() {
+      const now = performance.now();
+      if (now - lastFrame < frameDelay) return false;
+      lastFrame = now; return true;
+    }
+
+    const VIEW_ITEMS = [["as Icons","v-icons",0,1],["as Buttons","v-buttons"],["as List","v-list"],["-"],["Clean Up","cleanup"],["Arrange","arrange",1],["-"],["Desktop Background...","vopts"]];
+    const MOVIE_ITEMS = [["Loop","qt-loop"],["-"],["Half Size","qt-half"],["Normal Size","qt-norm"],["Double Size","qt-dbl"],["Full Screen...","qt-full"],["-"],["Show Sound Controls","qt-snd"],["Get Movie Properties","qt-prop"]];
+
+    const MENUS = {
+      File: [["New Folder","new"],["New Text File","new-txt"],["New Web Shortcut...","new-web"],["Import File...","imp"],["Open","open",0,0,1],["Move To Trash","trash",0,0,1],["Close Window","closew"],["-"],["Get Info","info",1,0,1],["Label","label",1,0,1],["Duplicate","dup",0,0,1],["-"],["Find...","find"],["Search Internet...","web"]],
+      Edit: [["Undo",0],["-"],["Cut","cut",0,0,1],["Copy","copy",0,0,1],["Paste","paste"],["Clear","clear",0,0,1],["Select All","selall"],["Show Clipboard","clip"],["-"],["Desktop Background...","prefs"]],
+      View: VIEW_ITEMS,
+      Window: [["Zoom / Full Screen","zoomw"],["Desktop","desk",0,1]],
+      Special: [["Empty Trash...","empty"],["-"],["Advanced / Performance...","perf"],["-"],["Sleep","sleep"],["Restart","restart"],["Shut Down","shutdown"]],
+      Help: [["Help Center","helpc"],["-"],["Show Balloons","balloons"],["-"],["TetOS Help","thelp"]]
+    };
+
+    function buildDropdown(d, list) {
+      d.innerHTML = "";
+      list.forEach(([label, cmd, sub, chk, needsSel]) => {
+        if (label === "-") { d.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" })); return; }
+        const it = document.createElement("div");
+        it.className = "drop-item" + (cmd === 0 || needsSel ? " disabled" : "") + (sub ? " sub" : "") + (chk ? " checked" : "");
+        it.textContent = label;
+        if (cmd) it.dataset.cmd = cmd;
+        if (needsSel) it.dataset.needssel = "1";
+        d.appendChild(it);
+      });
+    }
+
+    const menuLeft = document.getElementById("menu-left");
+    Object.entries(MENUS).forEach(([name, list]) => {
+      const m = document.createElement("div");
+      m.className = "menu-item";
+      const lbl = document.createElement("span");
+      lbl.textContent = name;
+      m.appendChild(lbl);
+      const d = document.createElement("div"); d.className = "dropdown";
+      if (name === "View") { m.id = "view-movie-menu"; d.id = "view-movie-drop"; lbl.id = "view-movie-lbl"; }
+      buildDropdown(d, list);
+      m.appendChild(d); menuLeft.appendChild(m);
+    });
+
+    function setActiveApp(mode, qtRef = null) {
+      activeQT = qtRef;
+      const lbl = document.getElementById("view-movie-lbl"), drop = document.getElementById("view-movie-drop");
+      if (mode === "qt") {
+        lbl.textContent = "Movie";
+        buildDropdown(drop, MOVIE_ITEMS);
+        const mEl = qtRef && qtRef.win.querySelector("#m-el");
+        if (mEl && mEl.loop) drop.querySelector('[data-cmd="qt-loop"]').classList.add("checked");
+      } else {
+        lbl.textContent = "View";
+        buildDropdown(drop, VIEW_ITEMS);
+      }
+    }
+
+    function updateMenus() {
+      const hasSel = items.some(f => f.el && f.el.classList.contains("selected"));
+      document.querySelectorAll("[data-needssel]").forEach(el => el.classList.toggle("disabled", !hasSel));
+      document.querySelector('[data-cmd="empty"]').classList.toggle("disabled", trash.length === 0);
+      document.querySelector('[data-cmd="paste"]').classList.toggle("disabled", !clipboard);
+      trashGfx.classList.toggle("full", trash.length > 0);
+    }
+
+    function moveToTrash(obj) {
+      if (obj.el) { obj.el.remove(); obj.el = null; }
+      trash.push(obj);
+      items = items.filter(x => x !== obj);
+      updateMenus();
+    }
+
+    trashIcon.onmousedown = (e) => { e.stopPropagation(); items.forEach(f => f.el && f.el.classList.remove("selected")); trashIcon.classList.add("selected"); };
+    trashIcon.ondblclick = (e) => {
+      e.stopPropagation();
+      const w = openWin("Trash", `<div style="font-size:11px;margin-bottom:6px">${trash.length} items in Trash</div><div class="folder-grid" id="tg"></div><div><button class="plat-btn" id="t-emp">Empty Trash</button></div>`, 340);
+      const renderT = () => {
+        const g = w.querySelector("#tg");
+        g.innerHTML = trash.length ? "" : "<span style='color:#666'>Trash is empty.</span>";
+        trash.forEach((it, idx) => {
+          const c = document.createElement("div"); c.className = "f-child";
+          c.innerHTML = (it.kind === "folder" ? `<div class="folder-svg"></div>` : `<div class="file-svg">${escapeHtml(it.ext)}</div>`) + `<div>${escapeHtml(it.name)}<br><u style="color:#335599">Restore</u></div>`;
+          c.onclick = () => { trash.splice(idx, 1); createItem({ ...it, x: 40, y: 40 }); renderT(); };
+          g.appendChild(c);
+        });
+      };
+      renderT();
+      w.querySelector("#t-emp").onclick = () => { trash.length = 0; updateMenus(); renderT(); };
+    };
+    function createItem(opts) {
+      count++;
+      const obj = { id: Date.now() + Math.random(), kind: opts.kind || "folder", ext: opts.ext || "DIR", name: opts.name || (opts.kind === "txt" ? `untitled ${count}.txt` : `untitled folder ${count}`), content: opts.content ?? "", url: opts.url || "", colorIdx: opts.colorIdx || 0, children: opts.children || [], el: null };
+      const el = document.createElement("div");
+      el.className = "desk-item";
+      el.style.left = (opts.x ?? 24 + ((count - 1) % 5) * 98) + "px";
+      el.style.top = (opts.y ?? 20 + Math.floor((count - 1) / 5) * 85) + "px";
+      el.style.setProperty("--lbl", LABELS.at(obj.colorIdx));
+      el.innerHTML = (obj.kind === "folder" ? `<div class="folder-svg"></div>` : `<div class="file-svg">${escapeHtml(obj.ext.toUpperCase())}</div>`) + `<div class="desk-label">${escapeHtml(obj.name)}</div>`;
+      obj.el = el; items.push(obj); desktop.appendChild(el);
+
+      el.addEventListener("mousedown", (e) => {
+        e.stopPropagation(); trashIcon.classList.remove("selected"); setActiveApp("finder");
+        if (!e.shiftKey && !(e.button === 2 && el.classList.contains("selected"))) items.forEach(f => f.el && f.el.classList.remove("selected"));
+        el.classList.add("selected"); updateMenus();
+        if (e.button !== 0) return;
+        let sx = e.clientX - el.offsetLeft, sy = e.clientY - el.offsetTop, dropTarget = null, overTrash = false;
+        const move = (ev) => {
+          if (!throttle()) return;
+          el.style.left = Math.max(0, ev.clientX - sx) + "px"; el.style.top = Math.max(0, ev.clientY - sy) + "px";
+          items.forEach(t => t.el && t.el.classList.remove("drop-hover"));
+          trashIcon.classList.remove("drop-hover");
+          const tr = trashIcon.getBoundingClientRect();
+          overTrash = ev.clientX >= tr.left && ev.clientX <= tr.right && ev.clientY >= tr.top && ev.clientY <= tr.bottom;
+          if (overTrash) { trashIcon.classList.add("drop-hover"); dropTarget = null; return; }
+          dropTarget = items.find(t => t !== obj && t.kind === "folder" && t.el && ev.clientX >= t.el.getBoundingClientRect().left && ev.clientX <= t.el.getBoundingClientRect().right && ev.clientY >= t.el.getBoundingClientRect().top && ev.clientY <= t.el.getBoundingClientRect().bottom);
+          if (dropTarget) dropTarget.el.classList.add("drop-hover");
+        };
+        const up = () => {
+          window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up);
+          trashIcon.classList.remove("drop-hover");
+          if (overTrash) { moveToTrash(obj); return; }
+          if (dropTarget) { dropTarget.el.classList.remove("drop-hover"); dropTarget.children.push(obj); el.remove(); obj.el = null; items = items.filter(x => x !== obj); updateMenus(); }
+        };
+        window.addEventListener("mousemove", move); window.addEventListener("mouseup", up);
+      });
+      el.addEventListener("dblclick", (e) => { e.stopPropagation(); openItem(obj); });
+      updateMenus(); return obj;
+    }
+
+    function openWin(title, html, width = 300, rawBody = false, onFocus = null) {
+      const w = document.createElement("div");
+      w.className = "plat-win"; w.style.width = width + "px";
+      w.style.left = (70 + (topZ % 5) * 18) + "px"; w.style.top = (36 + (topZ % 5) * 16) + "px"; w.style.zIndex = ++topZ;
+      w.innerHTML = `<div class="plat-title"><div class="plat-close" title="Close"></div><div class="plat-ttext">${title}</div><div class="plat-zoom" title="Fit to Desktop"></div></div>` + (rawBody ? html : `<div class="plat-body">${html}</div>`);
+      desktop.appendChild(w);
+      w.querySelector(".plat-close").onclick = (e) => { e.stopPropagation(); w.remove(); setActiveApp("finder"); };
+      w.querySelector(".plat-zoom").onclick = (e) => { e.stopPropagation(); w.classList.toggle("maximized"); w.style.zIndex = ++topZ; };
+      w.addEventListener("mousedown", (e) => { e.stopPropagation(); if (Number(w.style.zIndex) < topZ) w.style.zIndex = ++topZ; if (onFocus) onFocus(w); else setActiveApp("finder"); });
+      const titleBar = w.querySelector(".plat-title");
+      titleBar.ondblclick = (e) => { if (!e.target.closest(".plat-close, .plat-zoom")) w.classList.toggle("maximized"); };
+      titleBar.onmousedown = (e) => {
+        if (e.target.closest(".plat-close, .plat-zoom") || e.button !== 0 || w.classList.contains("maximized")) return;
+        let sx = e.clientX - w.offsetLeft, sy = e.clientY - w.offsetTop;
+        const mv = (ev) => { if (!throttle()) return; w.style.left = Math.max(0, ev.clientX - sx) + "px"; w.style.top = Math.max(0, ev.clientY - sy) + "px"; };
+        const up = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
+        window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+      };
+      if (onFocus) onFocus(w); else setActiveApp("finder");
+      return w;
+    }
+
+    function openItem(obj) {
+      if (obj.kind === "folder") {
+        const w = openWin(obj.name, `<div style="font-size:11px;margin-bottom:6px">${obj.children.length} items inside (right-click item to eject)</div><div class="folder-grid" id="fg"></div>`, 340);
+        const grid = w.querySelector("#fg");
+        const render = () => {
+          grid.innerHTML = obj.children.length ? "" : "<span style='color:#666'>Empty folder. Drag files onto this folder icon to put them inside.</span>";
+          obj.children.forEach((ch, idx) => {
+            const c = document.createElement("div"); c.className = "f-child";
+            c.innerHTML = (ch.kind === "folder" ? `<div class="folder-svg"></div>` : `<div class="file-svg">${escapeHtml(ch.ext)}</div>`) + `<div>${escapeHtml(ch.name)}</div>`;
+            c.ondblclick = () => openItem(ch);
+            c.oncontextmenu = (ev) => { ev.preventDefault(); ev.stopPropagation(); obj.children.splice(idx, 1); createItem({ ...ch, x: 40, y: 40 }); render(); };
+            grid.appendChild(c);
+          });
+        };
+        render();
+      } else if (obj.kind === "txt") {
+        const w = openWin(`SimpleText - ${escapeHtml(obj.name)}`, `<textarea class="txt-area" id="ta">${escapeHtml(obj.content)}</textarea><div style="display:flex;gap:8px"><button class="plat-btn" id="t-save">Save</button><button class="plat-btn" id="t-exp">Export .txt</button></div>`, 360);
+        const ta = w.querySelector("#ta");
+        w.querySelector("#t-save").onclick = () => { obj.content = ta.value; };
+        w.querySelector("#t-exp").onclick = () => { obj.content = ta.value; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ta.value], { type: "text/plain" })); a.download = obj.name.endsWith(".txt") ? obj.name : obj.name + ".txt"; a.click(); };
+      } else if (obj.kind === "img") {
+        openWin(`PictureViewer - ${obj.name}`, `<div style="flex:1;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid #777;padding:6px;overflow:hidden"><img src="${obj.url}" style="max-width:100%;max-height:100%;object-fit:contain;display:block"></div>`, 340);
+      } else if (obj.kind === "web") {
+        openBrowser(obj.url, obj.name);
+      } else if (obj.kind === "media") {
+        const isVid = obj.ext === "MP4";
+        const mediaTag = isVid ? `<video id="m-el" src="${obj.url}" style="width:100%;height:100%;max-height:100%;object-fit:contain;display:block"></video>` : `<div style="padding:26px;color:#fff;text-align:center">Audio Track: ${obj.name}<audio id="m-el" src="${obj.url}"></audio></div>`;
+        const qtHtml = `<div class="qt-frame"><div class="qt-screen">${mediaTag}</div><div class="qt-scrub-row"><span style="font-size:10px" id="qt-time">0:00</span><input type="range" class="qt-scrub" id="qt-bar" value="0" min="0" max="100"></div><div class="qt-deck"><div style="display:flex;align-items:center;gap:4px;font-size:10px">Vol<input type="range" id="qt-vol" min="0" max="1" step="0.05" value="1" style="width:52px"></div><div class="qt-btns"><button class="qt-cbtn" id="qt-b0">|&lt;</button><button class="qt-cbtn" id="qt-rew">&lt;&lt;</button><button class="qt-cbtn play" id="qt-pp">▶</button><button class="qt-cbtn" id="qt-ff">&gt;&gt;</button><button class="qt-cbtn" id="qt-end">&gt;|</button></div><button class="qt-cbtn" id="qt-fs" title="Fit to Desktop">[ ]</button></div></div>`;
+        const w = openWin(obj.name, qtHtml, 340, true, (winEl) => setActiveApp("qt", { win: winEl, obj }));
+        const m = w.querySelector("#m-el"), pp = w.querySelector("#qt-pp"), bar = w.querySelector("#qt-bar"), tm = w.querySelector("#qt-time");
+        m.play().then(() => pp.textContent = "❚❚").catch(() => {});
+        pp.onclick = () => { if (m.paused) { m.play(); pp.textContent = "❚❚"; } else { m.pause(); pp.textContent = "▶"; } };
+        w.querySelector("#qt-b0").onclick = () => { m.currentTime = 0; };
+        w.querySelector("#qt-rew").onclick = () => { m.currentTime = Math.max(0, m.currentTime - 5); };
+        w.querySelector("#qt-ff").onclick = () => { m.currentTime = Math.min(m.duration || 0, m.currentTime + 5); };
+        w.querySelector("#qt-end").onclick = () => { m.pause(); m.currentTime = m.duration || 0; pp.textContent = "▶"; };
+        w.querySelector("#qt-fs").onclick = () => w.classList.toggle("maximized");
+        w.querySelector("#qt-vol").oninput = (e) => { m.volume = e.target.value; };
+        m.ontimeupdate = () => { if (m.duration) bar.value = (m.currentTime / m.duration) * 100; const s = Math.floor(m.currentTime); tm.textContent = `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`; };
+        bar.oninput = () => { if (m.duration) m.currentTime = (bar.value / 100) * m.duration; };
+      }
+    }
+    function openBrowser(startUrl = "", customTitle = "Netscape - TetoSearch!") {
+      const HOST = "https:" + "//en." + "wikipedia.org";
+      const w = openWin(customTitle, `<div class="web-bar"><button class="plat-btn" style="margin:0;padding:2px 7px" id="b-home">Home</button><input class="web-url" id="b-url" value="${startUrl || "tetosearch.teto"}"><button class="plat-btn" style="margin:0;padding:2px 7px" id="b-go">Go</button></div><div class="web-page" id="b-view"></div>`, 440, true);
+      const view = w.querySelector("#b-view"), urlBar = w.querySelector("#b-url");
+
+      function loadEmbed(rawUrl) {
+        const clean = rawUrl.replace(/^https?:\/\//i, "");
+        const u = "https:" + "//" + clean;
+        urlBar.value = u;
+        view.style.padding = "0";
+        view.style.display = "flex";
+        view.style.flexDirection = "column";
+        const isBlockedHost = /^(www\.)?(google|youtube|discord|instagram|twitter|x|tiktok|reddit|facebook)\./i.test(clean);
+        if (isBlockedHost) {
+          view.style.padding = "16px";
+          view.innerHTML = `<div style="font-family:sans-serif;line-height:1.5"><div style="background:#ffffcc;border:1px solid #999;padding:8px;margin-bottom:10px"><b>Site Security Notice:</b> <code>${clean}</code> blocks iframe embedding (X-Frame-Options).</div><button class="plat-btn" id="ext-go">Open ${clean} in New Tab &gt;&gt;</button> <button class="plat-btn" id="teto-go">Search "${clean.split(".")[0]}" in TetoSearch</button></div>`;
+          view.querySelector("#ext-go").onclick = () => window["open"](u, "_blank");
+          view.querySelector("#teto-go").onclick = () => runSearch(clean.split(".")[0], false);
+          return;
+        }
+        view.innerHTML = `<div style="background:#ffffcc;padding:4px 8px;font-family:sans-serif;font-size:11px;border-bottom:1px solid #999;display:flex;justify-content:space-between;flex-shrink:0"><span>Embedded View</span><a href="${u}" target="_blank" style="color:#00c">Open externally if blank &gt;&gt;</a></div><iframe src="${u}" style="width:100%;flex:1;border:none"></iframe>`;
+      }
+
+      function showHome() {
+        view.style.display = "block"; view.style.padding = "14px"; urlBar.value = "tetosearch.teto";
+        view.innerHTML = `<div style="text-align:center;padding-top:14px"><div class="g-logo"><span style="color:#d62839">T</span><span style="color:#335599">e</span><span style="color:#d69e00">t</span><span style="color:#d62839">o</span><span style="color:#008000">S</span><span style="color:#d62839">e</span><span style="color:#335599">a</span><span style="color:#d69e00">r</span><span style="color:#008000">c</span><span style="color:#d62839">h</span><span style="color:#335599">!</span></div><div style="background:#eee;padding:12px;border:1px solid #ccc;max-width:340px;margin:0 auto">Search the web or enter a URL:<br><input id="g-q" style="width:92%;padding:3px;margin:6px 0;border:1px solid #555;user-select:text" placeholder="Search anything or type site.com..."><br><button class="plat-btn" id="g-s">Teto Search</button> <button class="plat-btn" id="g-l">I'm Feeling Lucky</button></div></div>`;
+        const qIn = view.querySelector("#g-q");
+        view.querySelector("#g-s").onclick = () => runSearch(qIn.value, false);
+        view.querySelector("#g-l").onclick = () => runSearch(qIn.value, true);
+        qIn.onkeydown = (ev) => { if (ev.key === "Enter") runSearch(qIn.value, false); };
+      }
+
+      async function openArticle(title, backQ) {
+        view.style.display = "block"; view.style.padding = "14px"; urlBar.value = `tetosearch.teto/wiki/${encodeURIComponent(title)}`;
+        view.innerHTML = `<div style="padding:20px;text-align:center">Loading "${title}"...</div>`;
+        try {
+          const d = await (await fetch(`${HOST}/api/rest_v1/page/summary/${encodeURIComponent(title)}`)).json();
+          const img = d.thumbnail ? `<img src="${d.thumbnail.source}" style="float:right;max-width:120px;margin:0 0 8px 12px;border:1px solid #777">` : "";
+          view.innerHTML = `<div style="margin-bottom:8px"><span class="g-link" id="p-back">&lt;&lt; Back</span></div><hr style="margin-bottom:10px">${img}<h2>${d.title || title}</h2><p style="line-height:1.5;margin-top:8px">${d.extract || "No summary available."}</p>`;
+        } catch { view.innerHTML = `<span class="g-link" id="p-back">&lt;&lt; Back</span><p>Could not load page.</p>`; }
+        view.querySelector("#p-back").onclick = () => runSearch(backQ, false);
+      }
+
+      async function runSearch(raw, lucky) {
+        const q = (raw || "Kasane Teto").trim();
+        if (/^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(q) && !q.includes(" ")) { loadEmbed(q); return; }
+        view.style.display = "block"; view.style.padding = "14px"; urlBar.value = `tetosearch.teto/search?q=${encodeURIComponent(q)}`;
+        view.innerHTML = `<div style="padding:20px;text-align:center">Searching for <b>"${q}"</b>...</div>`;
+        try {
+          const data = await (await fetch(`${HOST}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&utf8=&format=json&origin=*`)).json();
+          const hits = (data.query && data.query.search) || [];
+          const firstHit = hits.at(0);
+          if (lucky && firstHit) { openArticle(firstHit.title, q); return; }
+          let html = `<div style="background:#eee;padding:6px;margin-bottom:10px"><b>TetoSearch</b> results for <b>"${q}"</b> <span class="g-link" style="font-size:11px" id="s-new">[New Search]</span></div>`;
+          hits.forEach((h, i) => html += `<div style="margin-bottom:10px"><div class="g-link" data-i="${i}">${h.title}</div><div style="font-size:12px">${h.snippet.replace(/<[^>]*>/g, "")}...</div></div>`);
+          view.innerHTML = html;
+          view.querySelector("#s-new").onclick = showHome;
+          view.querySelectorAll("[data-i]").forEach(el => el.onclick = () => openArticle(hits.at(Number(el.dataset.i)).title, q));
+        } catch { view.innerHTML = `<span class="g-link" id="s-new">&lt;&lt; Back</span><p style="margin-top:8px">Network error: Make sure your device is connected to the internet.</p>`; view.querySelector("#s-new").onclick = showHome; }
+      }
+
+      w.querySelector("#b-home").onclick = showHome;
+      w.querySelector("#b-go").onclick = () => urlBar.value === "tetosearch.teto" ? showHome() : runSearch(urlBar.value, false);
+      if (startUrl) loadEmbed(startUrl); else showHome();
+    }
+    importPicker.onchange = (e) => {
+      const f = e.target.files.item(0); if (!f) return;
+      const ext = f.name.split(".").pop().toUpperCase();
+      if (ext === "TXT") {
+        const r = new FileReader();
+        r.onload = () => createItem({ kind: "txt", ext: "TXT", name: f.name, content: r.result, x: ctxPos.x, y: ctxPos.y });
+        r.readAsText(f);
+      } else {
+        const kind = ["PNG","JPG","JPEG","GIF"].includes(ext) ? "img" : "media";
+        createItem({ kind, ext, name: f.name, url: URL.createObjectURL(f), x: ctxPos.x, y: ctxPos.y });
+      }
+      importPicker.value = "";
+    };
+
+    bgPicker.onchange = (e) => {
+      const f = e.target.files.item(0); if (!f) return;
+      frame.style.backgroundImage = `url("${URL.createObjectURL(f)}")`;
+      bgPicker.value = "";
+    };
+
+    function openBgChanger() {
+      const w = openWin("Desktop Background", `Load custom PNG, JPG, or GIF:<br><button class="plat-btn" id="bg-load">Choose Image...</button><br><br>Fit style:<br><button class="plat-btn" id="bg-tile">Tiled</button> <button class="plat-btn" id="bg-fill">Fill Screen</button> <button class="plat-btn" id="bg-def">Reset Teto Robots</button>`, 300);
+      w.querySelector("#bg-load").onclick = () => bgPicker.click();
+      w.querySelector("#bg-tile").onclick = () => { frame.style.backgroundSize = "auto"; frame.style.backgroundRepeat = "repeat"; };
+      w.querySelector("#bg-fill").onclick = () => { frame.style.backgroundSize = "cover"; frame.style.backgroundRepeat = "no-repeat"; };
+      w.querySelector("#bg-def").onclick = () => { frame.style.backgroundImage = 'url("256.png")'; frame.style.backgroundSize = "auto calc((100% - 22px) / 4)"; frame.style.backgroundRepeat = "round"; };
+    }
+
+    function openShortcutMaker() {
+      const w = openWin("New Web Shortcut", `Shortcut Name:<input class="plat-input" id="sc-name" placeholder="My Site"><br>URL:<input class="plat-input" id="sc-url" placeholder="example.com"><button class="plat-btn" id="sc-ok">Create Shortcut</button>`, 300);
+      w.querySelector("#sc-ok").onclick = () => {
+        const nm = w.querySelector("#sc-name").value.trim() || "Web Link";
+        const u = w.querySelector("#sc-url").value.trim() || "tetosearch.teto";
+        createItem({ kind: "web", ext: "URL", name: nm, url: u, x: ctxPos.x, y: ctxPos.y });
+        w.remove();
+      };
+    }
+
+    function openPerfOptimizer() {
+      const w = openWin("Advanced Performance", `Target Frame Rate (prevents high-Hz lag):<br><button class="plat-btn" data-fps="8">120 FPS (Uncapped)</button> <button class="plat-btn" data-fps="16">60 FPS (Smooth)</button> <button class="plat-btn" data-fps="33">30 FPS (Saver)</button><br><br><label><input type="checkbox" id="fx-tog"> Disable UI Shadows &amp; Animations</label><div id="fps-st" style="margin-top:8px;font-size:11px;color:#335599">Current cap: ${Math.round(1000/frameDelay)} FPS</div>`, 320);
+      const tog = w.querySelector("#fx-tog");
+      tog.checked = frame.classList.contains("no-fx");
+      tog.onchange = () => frame.classList.toggle("no-fx", tog.checked);
+      w.querySelectorAll("[data-fps]").forEach(b => b.onclick = () => { frameDelay = Number(b.dataset.fps); w.querySelector("#fps-st").textContent = `Current cap: ${Math.round(1000/frameDelay)} FPS`; });
+    }
+
+    desktop.onmousedown = (e) => {
+      if (e.target !== desktop || e.button !== 0) return;
+      setActiveApp("finder"); trashIcon.classList.remove("selected");
+      items.forEach(f => f.el && f.el.classList.remove("selected")); updateMenus();
+      const rect = desktop.getBoundingClientRect(), ox = e.clientX - rect.left, oy = e.clientY - rect.top;
+      marquee.style.cssText = `display:block;left:${ox}px;top:${oy}px;width:0;height:0`;
+      const mv = (ev) => {
+        if (!throttle()) return;
+        const cx = ev.clientX - rect.left, cy = ev.clientY - rect.top, l = Math.min(ox, cx), t = Math.min(oy, cy), w = Math.abs(cx - ox), h = Math.abs(cy - oy);
+        marquee.style.left = l + "px"; marquee.style.top = t + "px"; marquee.style.width = w + "px"; marquee.style.height = h + "px";
+        items.forEach(f => f.el && f.el.classList.toggle("selected", l < f.el.offsetLeft + f.el.offsetWidth && l + w > f.el.offsetLeft && t < f.el.offsetTop + f.el.offsetHeight && t + h > f.el.offsetTop));
+        updateMenus();
+      };
+      const up = () => { marquee.style.display = "none"; window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", up); };
+      window.addEventListener("mousemove", mv); window.addEventListener("mouseup", up);
+    };
+
+    window.oncontextmenu = (e) => {
+      e.preventDefault(); closeAll();
+      const itemEl = e.target.closest(".desk-item"), winEl = e.target.closest(".plat-win"), r = frame.getBoundingClientRect();
+      ctxPos = { x: Math.max(10, e.clientX - r.left), y: Math.max(10, e.clientY - r.top - 22) };
+      let list = itemEl && itemEl.id !== "trash-icon" ? [["Open","open"],["Move To Trash","trash"],["-"],["Get Info","info"],["Label","label"],["Duplicate","dup"],["Copy","copy"]]
+        : winEl ? [["Zoom / Full Screen","zoomw"],["Close Window","closew"]]
+        : [["New Folder","new-here"],["New Text File","new-txt"],["New Web Shortcut...","new-web"],["Import File...","imp"],["-"],["Desktop Background...","vopts"],["Advanced / Performance...","perf"],["Clean Up","cleanup"]];
+      ctxMenu.innerHTML = "";
+      list.forEach(([label, cmd]) => {
+        if (label === "-") { ctxMenu.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" })); return; }
+        const d = document.createElement("div"); d.className = "drop-item"; d.textContent = label; d.dataset.cmd = cmd; ctxMenu.appendChild(d);
+      });
+      ctxMenu.style.left = Math.min(frame.clientWidth - 180, Math.max(0, e.clientX - r.left)) + "px";
+      ctxMenu.style.top = Math.min(frame.clientHeight - 200, Math.max(0, e.clientY - r.top)) + "px";
+      ctxMenu.classList.add("open");
+    };
+    function runCmd(c, el) {
+      const selList = items.filter(f => f.el && f.el.classList.contains("selected"));
+      const firstSel = selList.at(0);
+      const mEl = activeQT ? activeQT.win.querySelector("#m-el") : null;
+      if (c === "new") createItem({ kind: "folder" });
+      else if (c === "new-here") createItem({ kind: "folder", x: ctxPos.x, y: ctxPos.y });
+      else if (c === "new-txt") { const f = createItem({ kind: "txt", ext: "TXT", x: ctxPos.x, y: ctxPos.y }); openItem(f); }
+      else if (c === "new-web") openShortcutMaker();
+      else if (c === "imp") importPicker.click();
+      else if (c === "open" && firstSel) openItem(firstSel);
+      else if (c === "trash" || c === "clear") selList.forEach(f => moveToTrash(f));
+      else if (c === "empty") { trash.length = 0; openWin("Trash", "Trash has been emptied."); }
+      else if (c === "closew") { const wins = document.querySelectorAll(".plat-win"); if (wins.length) { wins.item(wins.length - 1).remove(); setActiveApp("finder"); } }
+      else if (c === "zoomw") { const wins = document.querySelectorAll(".plat-win"); if (wins.length) wins.item(wins.length - 1).classList.toggle("maximized"); }
+      else if (c === "info" && firstSel) openWin(`${firstSel.name} Info`, `Kind: ${firstSel.ext}<br>Items inside: ${firstSel.children.length}`);
+      else if (c === "label" && firstSel) { firstSel.colorIdx = (firstSel.colorIdx + 1) % LABELS.length; firstSel.el.style.setProperty("--lbl", LABELS.at(firstSel.colorIdx)); }
+      else if (c === "dup" && firstSel) createItem({ ...firstSel, name: firstSel.name + " copy", x: firstSel.el.offsetLeft + 24, y: firstSel.el.offsetTop + 24, children: [...firstSel.children] });
+      else if (c === "copy" && firstSel) clipboard = { ...firstSel, cut: false };
+      else if (c === "cut" && firstSel) { clipboard = { ...firstSel, cut: true }; firstSel.el.remove(); items = items.filter(x => x !== firstSel); }
+      else if (c === "paste" && clipboard) { createItem({ ...clipboard, x: ctxPos.x, y: ctxPos.y }); if (clipboard.cut) clipboard = null; }
+      else if (c === "selall") items.forEach(f => f.el && f.el.classList.add("selected"));
+      else if (c === "clip") openWin("Clipboard", clipboard ? `Clipboard: "${clipboard.name}"` : "Clipboard is empty.");
+      else if (c === "find") { const w = openWin("Sherlock - Find", `<input class="plat-input" id="fi" placeholder="Search items..."><button class="plat-btn" id="fg">Find</button><div id="fo" style="margin-top:6px"></div>`); w.querySelector("#fg").onclick = () => { const q = w.querySelector("#fi").value.toLowerCase(); w.querySelector("#fo").textContent = items.filter(f => f.name.toLowerCase().includes(q)).map(f => f.name).join(", ") || "None found."; }; }
+      else if (c === "web") openBrowser();
+      else if (c === "prefs" || c === "vopts") openBgChanger();
+      else if (c === "perf") openPerfOptimizer();
+      else if (c.startsWith("v-")) { document.querySelectorAll('[data-cmd^="v-"]').forEach(v => v.classList.remove("checked")); el.classList.add("checked"); desktop.className = c === "v-buttons" ? "view-buttons" : c === "v-list" ? "view-list" : ""; }
+      else if (c === "cleanup" || c === "arrange") items.forEach((f, i) => { if (f.el) { f.el.style.left = (24 + (i % 5) * 98) + "px"; f.el.style.top = (20 + Math.floor(i / 5) * 85) + "px"; } });
+      else if (c === "qt-loop" && mEl) { mEl.loop = !mEl.loop; el.classList.toggle("checked", mEl.loop); }
+      else if (c === "qt-half" && activeQT) { activeQT.win.classList.remove("maximized"); activeQT.win.style.width = "240px"; }
+      else if (c === "qt-norm" && activeQT) { activeQT.win.classList.remove("maximized"); activeQT.win.style.width = "340px"; }
+      else if (c === "qt-dbl" && activeQT) { activeQT.win.classList.remove("maximized"); activeQT.win.style.width = "520px"; }
+      else if (c === "qt-full" && activeQT) {
+        const fs = openWin("Full Screen", `Movie Size: <select style="margin-left:6px"><option>Full Screen</option><option>Double</option></select><br><br>Mode: <label><input type="radio" name="qtm" checked> Normal</label> <label><input type="radio" name="qtm"> Slide Show</label><br><div style="text-align:right"><button class="plat-btn" id="fs-no">Cancel</button> <button class="plat-btn" id="fs-ok">OK</button></div>`, 270, false, () => setActiveApp("qt", activeQT));
+        fs.querySelector("#fs-no").onclick = () => fs.remove();
+        fs.querySelector("#fs-ok").onclick = () => { fs.remove(); activeQT.win.classList.add("maximized"); };
+      } else if (c === "qt-snd" && mEl) { mEl.controls = !mEl.controls; }
+      else if (c === "qt-prop" && activeQT) openWin("Movie Properties", `File: ${activeQT.obj.name}<br>Format: ${activeQT.obj.ext}`);
+      else if (c === "sleep") { const p = document.getElementById("power-overlay"); p.innerHTML = "TetOS is sleeping. Click to wake."; p.classList.add("active"); p.onclick = () => p.classList.remove("active"); }
+      else if (c === "shutdown") { const p = document.getElementById("power-overlay"); p.innerHTML = `Safe to turn off TetOS.<button class="plat-btn" id="rb">Restart</button>`; p.classList.add("active"); p.querySelector("#rb").onclick = () => { p.classList.remove("active"); boot(); }; }
+      else if (c === "restart") boot();
+      else if (c === "balloons") { balloonsOn = !balloonsOn; el.textContent = balloonsOn ? "Hide Balloons" : "Show Balloons"; }
+    else if (c === "helpc" || c === "thelp") openWin("TetOS Help", `<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px"><img src="AboutIcon.png" style="width:84px;image-rendering:pixelated;border:1px solid #777"><div><strong>TetOS 4.1</strong><br>Kasane Territory Edition</div></div>contains a lot of bugs`);
+      updateMenus();
+    }
+
+    const overlay = document.getElementById("boot-overlay"), welcome = document.getElementById("welcome-text-img"), starting = document.getElementById("starting-text-img"), track = document.getElementById("track"), fill = document.getElementById("fill"), bar = document.getElementById("menubar"), clock = document.getElementById("clock");
+    function boot() {
+      frame.classList.remove("pattern-active"); bar.classList.remove("visible"); overlay.classList.remove("done");
+      welcome.style.display = "block"; starting.style.display = "none"; track.style.display = "none"; fill.style.transition = "none"; fill.style.width = "0%";
+      setTimeout(() => { frame.classList.add("pattern-active"); welcome.style.display = "none"; starting.style.display = "block"; track.style.display = "block"; requestAnimationFrame(() => { fill.style.transition = "width 2s linear"; fill.style.width = "100%"; }); }, 1400);
+      setTimeout(() => { overlay.classList.add("done"); bar.classList.add("visible"); }, 3600);
+    }
+    const tick = () => { const d = new Date(), h = d.getHours(), m = String(d.getMinutes()).padStart(2, "0"); clock.textContent = `${h % 12 || 12}:${m} ${h >= 12 ? "PM" : "AM"}`; };
+    tick(); setInterval(tick, 15000);
+    const closeAll = () => { document.querySelectorAll(".menu-item").forEach(i => i.classList.remove("open")); ctxMenu.classList.remove("open"); };
+    window.onclick = (e) => {
+      if (e.target.closest(".drop-item.disabled")) return;
+      const cmdEl = e.target.closest("[data-cmd]");
+      if (cmdEl) { runCmd(cmdEl.dataset.cmd, cmdEl); closeAll(); return; }
+      const menu = e.target.closest(".menu-item");
+      if (menu) { const open = menu.classList.contains("open"); closeAll(); if (!open) menu.classList.add("open"); return; }
+      closeAll();
+    };
+  </script>
+  <style>
+    #login-screen { position: absolute; inset: 0; z-index: 9800; background: #626996 url("256.png") 0 0 / auto 25% round; display: none; align-items: center; justify-content: center; }
+    #login-screen.active { display: flex; }
+    .login-box { width: 340px; background: #dedede; border: 1px solid #222; box-shadow: 3px 3px 0 rgba(0,0,0,0.4); }
+    .login-body { padding: 14px; background: #ededed; display: flex; flex-direction: column; gap: 8px; }
+    .acc-list { max-height: 130px; overflow-y: auto; background: #fff; border: 1px solid #555; padding: 4px; }
+    .acc-row { display: flex; align-items: center; gap: 10px; padding: 5px 8px; cursor: pointer; font-weight: bold; }
+    .acc-row:hover, .acc-row.sel { background: #335599; color: #fff; }
+    .pfp-box { width: 40px; height: 40px; border: 1px solid #333; background: #ccc url("AboutIcon.png") center/cover no-repeat; flex-shrink: 0; image-rendering: pixelated; }
+    .swatch { width: 20px; height: 20px; border: 1px solid #222; display: inline-block; cursor: pointer; margin-right: 4px; }
+    .custom-ico { width: 38px; height: 38px; object-fit: contain; image-rendering: pixelated; }
+  </style>
+  <div id="login-screen">
+    <div class="login-box">
+      <div class="plat-title"><div style="width:12px"></div><div class="plat-ttext" id="auth-title">TetOS 4.1 Multiple Users</div><div style="width:12px"></div></div>
+      <div class="login-body" id="auth-body"></div>
+    </div>
+  </div>
+  <input type="file" id="pfp-picker" accept=".png,.jpg,.jpeg,.gif,.ico" style="display:none" />
+  <input type="file" id="ico-picker" accept=".ico,.png,.jpg,.jpeg,.gif" style="display:none" />
+  <script>
+    const loginScreen = document.getElementById("login-screen"), authBody = document.getElementById("auth-body"), authTitle = document.getElementById("auth-title");
+    const pfpPicker = document.getElementById("pfp-picker"), icoPicker = document.getElementById("ico-picker");
+    const STORE_KEY = "tetos_accounts_v1";
+    let accounts = JSON.parse(localStorage.getItem(STORE_KEY) || "[]"), currentUser = null, isLocked = false, icoTarget = null;
+    if (!accounts.length) {
+      accounts = [{ name: "Kasane Teto", pass: "", pfp: "", items: [] }];
+      localStorage.setItem(STORE_KEY, JSON.stringify(accounts));
+    }
+
+    function saveAccounts() {
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(accounts)); } catch {}
+    }
+
+    function serializeNode(obj) {
+      return {
+        kind: obj.kind, ext: obj.ext, name: obj.name, content: obj.content || "",
+        url: obj.url && obj.url.startsWith("blob:") ? "" : (obj.url || ""),
+        colorIdx: obj.colorIdx || 0, customIcon: obj.customIcon || "",
+        x: obj.el ? obj.el.offsetLeft : 40, y: obj.el ? obj.el.offsetTop : 40,
+        children: (obj.children || []).map(serializeNode)
+      };
+    }
+
+    function autoSaveUser() {
+      if (!currentUser) return;
+      currentUser.items = items.map(serializeNode);
+      saveAccounts();
+    }
+    setInterval(autoSaveUser, 3000);
+
+    function clearDesktopItems() {
+      items.forEach(i => i.el && i.el.remove());
+      items.length = 0; trash.length = 0; count = 0;
+      document.querySelectorAll(".plat-win").forEach(w => w.remove());
+      updateMenus();
+    }
+
+    function applyCustomIcon(obj) {
+      if (!obj.el) return;
+      if (obj.customIcon) {
+        const old = obj.el.querySelector(".folder-svg, .file-svg, .custom-ico");
+        if (old) old.outerHTML = `<img class="custom-ico" src="${obj.customIcon}">`;
+      }
+    }
+
+    function restoreNode(data, addToDesk = true) {
+      const children = (data.children || []).map(ch => restoreNode(ch, false));
+      if (!addToDesk) return { id: Date.now() + Math.random(), ...data, children, el: null };
+      const obj = createItem({ ...data, children });
+      if (data.customIcon) { obj.customIcon = data.customIcon; applyCustomIcon(obj); }
+      return obj;
+    }
+
+    function loadUserSession(acc) {
+      currentUser = acc; isLocked = false;
+      loginScreen.classList.remove("active");
+      bar.classList.add("visible");
+      clearDesktopItems();
+      (acc.items || []).forEach(n => restoreNode(n, true));
+      const lo = document.querySelector('[data-cmd="logout"]');
+      if (lo) lo.textContent = `Log Out ${acc.name}...`;
+      updateMenus();
+    }
+
+    function showAuthScreen(lockMode = false) {
+      isLocked = lockMode;
+      bar.classList.remove("visible");
+      closeAll();
+      loginScreen.classList.add("active");
+      if (lockMode && currentUser) {
+        authTitle.textContent = "Computer Locked";
+        const pfpStyle = currentUser.pfp ? `background-image:url('${escapeHtml(currentUser.pfp)}')` : "";
+        authBody.innerHTML = `<div style="display:flex;align-items:center;gap:12px"><div class="pfp-box" style="width:54px;height:54px;${pfpStyle}"></div><div><strong>${escapeHtml(currentUser.name)}</strong><br><span style="font-size:11px;color:#444">This TetOS session is locked.</span></div></div>${currentUser.pass ? `<input type="password" class="plat-input" id="lk-pass" placeholder="Enter password...">` : ""}<div style="display:flex;gap:8px;justify-content:flex-end"><button class="plat-btn" id="lk-sw">Switch User</button><button class="plat-btn" id="lk-un">Unlock</button></div><div id="lk-err" style="color:#b00;font-size:11px"></div>`;
+        authBody.querySelector("#lk-sw").onclick = () => { autoSaveUser(); showAuthScreen(false); };
+        authBody.querySelector("#lk-un").onclick = () => {
+          const pw = authBody.querySelector("#lk-pass");
+          if (currentUser.pass && pw && pw.value !== currentUser.pass) { authBody.querySelector("#lk-err").textContent = "Incorrect password."; return; }
+          loginScreen.classList.remove("active"); bar.classList.add("visible"); isLocked = false;
+        };
+        return;
+      }
+
+      authTitle.textContent = "TetOS 4.1 - Select Account";
+      let selIdx = 0;
+      authBody.innerHTML = `<div style="font-size:11px">Choose an account to log in (items autosave per user):</div><div class="acc-list" id="ac-list"></div><div id="pw-wrap" style="display:none"><input type="password" class="plat-input" id="ac-pw" placeholder="Password..."></div><div id="ac-err" style="color:#b00;font-size:11px"></div><div style="display:flex;justify-content:space-between"><button class="plat-btn" id="ac-new">+ New Account</button><button class="plat-btn" id="ac-in">Log In</button></div>`;
+      const listEl = authBody.querySelector("#ac-list"), pwWrap = authBody.querySelector("#pw-wrap");
+      const renderList = () => {
+        listEl.innerHTML = "";
+        accounts.forEach((a, i) => {
+          const row = document.createElement("div");
+          row.className = "acc-row" + (i === selIdx ? " sel" : "");
+          const st = a.pfp ? `background-image:url('${escapeHtml(a.pfp)}')` : "";
+          row.innerHTML = `<div class="pfp-box" style="${st}"></div><div>${escapeHtml(a.name)}<br><span style="font-size:10px;font-weight:normal">${(a.items||[]).length} saved desktop items</span></div>`;
+          row.onclick = () => { selIdx = i; renderList(); };
+          listEl.appendChild(row);
+        });
+        pwWrap.style.display = accounts[selIdx] && accounts[selIdx].pass ? "block" : "none";
+      };
+      renderList();
+
+      authBody.querySelector("#ac-in").onclick = () => {
+        const acc = accounts[selIdx]; if (!acc) return;
+        const pw = authBody.querySelector("#ac-pw").value;
+        if (acc.pass && pw !== acc.pass) { authBody.querySelector("#ac-err").textContent = "Wrong password."; return; }
+        loadUserSession(acc);
+      };
+
+      authBody.querySelector("#ac-new").onclick = () => {
+        authTitle.textContent = "Create New Account";
+        authBody.innerHTML = `Username:<input class="plat-input" id="nu-name" placeholder="e.g. Teto Fan">Password (optional):<input type="password" class="plat-input" id="nu-pass" placeholder="Leave blank for none"><div style="display:flex;justify-content:flex-end;gap:8px"><button class="plat-btn" id="nu-bk">Back</button><button class="plat-btn" id="nu-mk">Create &amp; Log In</button></div>`;
+        authBody.querySelector("#nu-bk").onclick = () => showAuthScreen(false);
+        authBody.querySelector("#nu-mk").onclick = () => {
+          const nm = authBody.querySelector("#nu-name").value.trim() || `User ${accounts.length + 1}`;
+          const ps = authBody.querySelector("#nu-pass").value;
+          const acc = { name: nm, pass: ps, pfp: "", items: [] };
+          accounts.push(acc); saveAccounts(); loadUserSession(acc);
+        };
+      };
+    }
+    /* ADD PFP OPTION TO EDIT MENU & LOG OUT TO SPECIAL MENU */
+    const editDrop = document.querySelectorAll(".menu-item")[1].querySelector(".dropdown");
+    editDrop.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" }));
+    const pfpItem = Object.assign(document.createElement("div"), { className: "drop-item", textContent: "Change Profile Picture..." });
+    pfpItem.dataset.cmd = "chg-pfp";
+    editDrop.appendChild(pfpItem);
+
+    const specDrop = document.querySelectorAll(".menu-item")[4].querySelector(".dropdown");
+    specDrop.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" }));
+    const lockItem = Object.assign(document.createElement("div"), { className: "drop-item", textContent: "Lock Screen" });
+    lockItem.dataset.cmd = "lock-scr";
+    const outItem = Object.assign(document.createElement("div"), { className: "drop-item", textContent: "Log Out..." });
+    outItem.dataset.cmd = "logout";
+    specDrop.append(lockItem, outItem);
+
+    pfpPicker.onchange = (e) => {
+      const f = e.target.files.item(0); if (!f || !currentUser) return;
+      const r = new FileReader();
+      r.onload = () => { currentUser.pfp = r.result; saveAccounts(); openWin("Profile Picture", `<div style="display:flex;align-items:center;gap:12px"><div class="pfp-box" style="width:52px;height:52px;background-image:url('${escapeHtml(r.result)}')"></div><div>Updated profile picture for <b>${escapeHtml(currentUser.name)}</b>!</div></div>`, 290); };
+      r.readAsDataURL(f); pfpPicker.value = "";
+    };
+
+    icoPicker.onchange = (e) => {
+      const f = e.target.files.item(0); if (!f || !icoTarget) return;
+      const r = new FileReader();
+      r.onload = () => { icoTarget.customIcon = r.result; applyCustomIcon(icoTarget); autoSaveUser(); };
+      r.readAsDataURL(f); icoPicker.value = "";
+    };
+
+    function openProperties(obj) {
+      const isDir = obj.kind === "folder";
+      const swatches = isDir ? `<div style="margin-top:8px">Folder Color:<br><div id="sw-box" style="margin-top:4px">${LABELS.map((c, i) => `<span class="swatch" data-ci="${i}" style="background:${c}"></span>`).join("")}</div></div>` : "";
+      const w = openWin(`${escapeHtml(obj.name)} Info`, `Name:<input class="plat-input" id="pr-name" value="${escapeHtml(obj.name)}"><div style="margin-top:8px">Kind: <b>${escapeHtml(obj.ext)}</b> ${isDir ? `(${obj.children.length} items)` : ""}</div>${swatches}<div style="margin-top:8px">Custom Icon (.ico / image):<br><button class="plat-btn" id="pr-ico">Choose .ico / Image...</button> <button class="plat-btn" id="pr-rst">Reset Icon</button></div><div style="text-align:right;margin-top:6px"><button class="plat-btn" id="pr-save">Apply</button></div>`, 310);
+      w.querySelectorAll("[data-ci]").forEach(s => s.onclick = () => {
+        obj.colorIdx = Number(s.dataset.ci);
+        if (obj.el) obj.el.style.setProperty("--lbl", LABELS[obj.colorIdx]);
+        autoSaveUser();
+      });
+      w.querySelector("#pr-ico").onclick = () => { icoTarget = obj; icoPicker.click(); };
+      w.querySelector("#pr-rst").onclick = () => {
+        obj.customIcon = "";
+        if (obj.el) {
+          const old = obj.el.querySelector(".custom-ico, .folder-svg, .file-svg");
+          if (old) old.outerHTML = isDir ? `<div class="folder-svg"></div>` : `<div class="file-svg">${obj.ext.toUpperCase()}</div>`;
+          obj.el.style.setProperty("--lbl", LABELS[obj.colorIdx]);
+        }
+        autoSaveUser();
+      };
+      w.querySelector("#pr-save").onclick = () => {
+        const nn = w.querySelector("#pr-name").value.trim();
+        if (nn && obj.el) { obj.name = nn; obj.el.querySelector(".desk-label").textContent = nn; w.querySelector(".plat-ttext").textContent = `${nn} Info`; }
+        autoSaveUser();
+      };
+    }
+
+    /* HOOK INTO EXISTING COMMANDS & BOOT FLOW */
+    const origRunCmd = runCmd;
+    runCmd = function(c, el) {
+      const firstSel = items.filter(f => f.el && f.el.classList.contains("selected")).at(0);
+      if (c === "info" && firstSel) { openProperties(firstSel); return; }
+      if (c === "chg-pfp") { pfpPicker.click(); return; }
+      if (c === "lock-scr") { autoSaveUser(); showAuthScreen(true); return; }
+      if (c === "logout") { autoSaveUser(); showAuthScreen(false); return; }
+      if (c === "restart") { autoSaveUser(); boot(); return; }
+      if (c === "shutdown") {
+        autoSaveUser();
+        const p = document.getElementById("power-overlay");
+        p.innerHTML = `Safe to turn off TetOS.<button class="plat-btn" id="rb">Back to Login / Restart</button>`;
+        p.classList.add("active");
+        p.querySelector("#rb").onclick = () => { p.classList.remove("active"); boot(); };
+        return;
+      }
+      origRunCmd(c, el);
+      autoSaveUser();
+    };
+
+    const origBoot = boot;
+    boot = function() {
+      loginScreen.classList.remove("active");
+      origBoot();
+      setTimeout(() => { bar.classList.remove("visible"); showAuthScreen(false); }, 3620);
+    };
+    boot();
+    /* PART 8D: ACCOUNT SETTINGS & DELETE ACCOUNT */
+    const accSetItem = Object.assign(document.createElement("div"), { className: "drop-item", textContent: "Account Settings..." });
+    accSetItem.dataset.cmd = "acc-set";
+    editDrop.appendChild(accSetItem);
+
+    function openAccountSettings() {
+      if (!currentUser) return;
+      const pfpSt = currentUser.pfp ? `background-image:url('${currentUser.pfp}')` : "";
+      const w = openWin("Account Settings", `<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><div class="pfp-box" style="width:44px;height:44px;${escapeHtml(pfpSt)}"></div><div><strong>${escapeHtml(currentUser.name)}</strong><br><button class="plat-btn" style="margin-top:4px;padding:2px 8px" id="as-pfp">Change Picture...</button></div></div>Username:<input class="plat-input" id="as-name" value="${escapeHtml(currentUser.name)}">New Password (blank = no password):<input type="password" class="plat-input" id="as-pass" value="${escapeHtml(currentUser.pass || "")}"><div id="as-msg" style="color:#008000;font-size:11px;margin-top:4px"></div><div style="display:flex;justify-content:space-between;margin-top:6px"><button class="plat-btn" id="as-del" style="color:#a00">Delete Account</button><button class="plat-btn" id="as-save">Save Changes</button></div>`, 320);
+
+      w.querySelector("#as-pfp").onclick = () => pfpPicker.click();
+      w.querySelector("#as-save").onclick = () => {
+        const nn = w.querySelector("#as-name").value.trim();
+        if (nn) currentUser.name = nn;
+        currentUser.pass = w.querySelector("#as-pass").value;
+        saveAccounts();
+        const lo = document.querySelector('[data-cmd="logout"]');
+        if (lo) lo.textContent = `Log Out ${currentUser.name}...`;
+        w.querySelector("#as-msg").textContent = "Account updated!";
+      };
+      w.querySelector("#as-del").onclick = () => {
+        if (accounts.length <= 1) { w.querySelector("#as-msg").style.color = "#b00"; w.querySelector("#as-msg").textContent = "Cannot delete the last account."; return; }
+        accounts = accounts.filter(a => a !== currentUser);
+        currentUser = null;
+        saveAccounts();
+        w.remove();
+        showAuthScreen(false);
+      };
+    }
+
+    const prevRunCmd = runCmd;
+    runCmd = function(c, el) {
+      if (c === "acc-set") { openAccountSettings(); return; }
+      prevRunCmd(c, el);
+    };
+
+    const prevShowAuth = showAuthScreen;
+    showAuthScreen = function(lockMode = false) {
+      prevShowAuth(lockMode);
+      if (!lockMode && !document.getElementById("ac-del")) {
+        const inBtn = document.getElementById("ac-in");
+        if (inBtn) {
+          const delBtn = Object.assign(document.createElement("button"), { id: "ac-del", className: "plat-btn", textContent: "Delete" });
+          inBtn.parentNode.insertBefore(delBtn, inBtn);
+          delBtn.onclick = () => {
+            if (accounts.length <= 1) { document.getElementById("ac-err").textContent = "Cannot delete the last account."; return; }
+            const selRow = document.querySelector(".acc-row.sel");
+            const idx = selRow ? [...selRow.parentNode.children].indexOf(selRow) : 0;
+            const acc = accounts[idx];
+            const pw = document.getElementById("ac-pw").value;
+            if (acc.pass && pw !== acc.pass) { document.getElementById("ac-err").textContent = "Enter password to delete."; return; }
+            if (currentUser === acc) currentUser = null;
+            accounts.splice(idx, 1);
+            saveAccounts();
+            showAuthScreen(false);
+          };
+        }
+      }
+    };
+  </script>
+  <style>
+    .tc-wrap { display: flex; flex-direction: column; height: 100%; background: #ffffee; color: #800000; font-family: "MS PGothic", "Geneva", Arial, sans-serif; font-size: 12px; }
+    .tc-head { background: #f0e0d6; border-bottom: 1px solid #d9bfb7; padding: 6px 10px; display: flex; justify-content: space-between; align-items: center; }
+    .tc-feed { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .tc-post { background: #f0e0d6; border: 1px solid #d9bfb7; padding: 6px 10px; max-width: 92%; user-select: text; }
+    .tc-meta { font-size: 11px; color: #117743; font-weight: bold; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .tc-name { color: #117743; }
+    .tc-no { color: #800000; font-weight: normal; }
+    .tc-blk { color: #0000ee; text-decoration: underline; cursor: pointer; font-weight: normal; font-size: 10px; }
+    .tc-msg { color: #000; line-height: 1.4; word-break: break-word; }
+    .tc-green { color: #789922; }
+    .tc-badge { display: inline-block; background: #d9bfb7; color: #800000; font-size: 10px; padding: 1px 5px; margin-left: 6px; font-weight: bold; }
+    .tc-img { max-width: 220px; max-height: 180px; border: 1px solid #800000; margin-top: 5px; display: block; }
+    .tc-bar { background: #ea8; border-top: 1px solid #800000; padding: 6px; display: flex; gap: 5px; align-items: center; }
+    .tc-in { flex: 1; padding: 4px 6px; border: 1px solid #800000; background: #fff; font-family: inherit; user-select: text; }
+  </style>
+  <input type="file" id="tc-img-pick" accept=".png,.jpg,.jpeg,.gif,.webp" style="display:none" />
+  <script>
+    const tcImgPick = document.getElementById("tc-img-pick");
+    const TC_KEY = "tetochan_posts_v1";
+    let tcPosts = JSON.parse(localStorage.getItem(TC_KEY) || "[]");
+    let gistCfg = JSON.parse(localStorage.getItem("tetochan_gist_cfg") || '{"id":"","tok":""}');
+    let tcBlocked = {}, tcLastShownAt = {}, tcLastImgAt = 0, tcPendingImg = "";
+
+    const fileDrop = document.querySelectorAll(".menu-item")[0].querySelector(".dropdown");
+    const tcMenuIt = Object.assign(document.createElement("div"), { className: "drop-item", textContent: "Open TetoChan..." });
+    tcMenuIt.dataset.cmd = "open-tc";
+    fileDrop.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" }));
+    fileDrop.appendChild(tcMenuIt);
+
+    function collapseLetterSpam(str) {
+      let totalCollapsed = 0;
+      const cleaned = str.replace(/(.)\1{4,}/g, (match, ch) => {
+        totalCollapsed += match.length;
+        return ch;
+      });
+      return { cleaned, totalCollapsed };
+    }
+
+    async function syncTetoChan(newPost = null) {
+      if (gistCfg.id && gistCfg.tok) {
+        const api = ["https:", "", ["api", "github", "com"].join("."), "gists", gistCfg.id].join("/");
+        const hdrs = { Authorization: "Bearer " + gistCfg.tok, Accept: "application/vnd.github+json" };
+        try {
+          const res = await fetch(api, { headers: hdrs, cache: "no-store" });
+          const data = await res.json();
+          const raw = data.files && data.files["tetochan.json"] ? data.files["tetochan.json"].content : "[]";
+          tcPosts = JSON.parse(raw || "[]");
+          if (newPost) {
+            tcPosts.push(newPost);
+            if (tcPosts.length > 50) tcPosts = tcPosts.slice(-50);
+            await fetch(api, {
+              method: "PATCH",
+              headers: hdrs,
+              body: JSON.stringify({ files: { "tetochan.json": { content: JSON.stringify(tcPosts) } } })
+            });
+          }
+        } catch {}
+      } else {
+        if (newPost) {
+          tcPosts.push(newPost);
+          if (tcPosts.length > 60) tcPosts = tcPosts.slice(-60);
+          try { localStorage.setItem(TC_KEY, JSON.stringify(tcPosts)); } catch {}
+        } else {
+          tcPosts = JSON.parse(localStorage.getItem(TC_KEY) || "[]");
+        }
+      }
+    }
+    function openTetoChan() {
+      const modeLbl = gistCfg.id ? "Gist: Connected" : "Connect Gist";
+      const w = openWin("TetoChan - /teto/ - Kasane Territory Board", `<div class="tc-wrap"><div class="tc-head"><div><strong>/teto/ - TetoChan Board</strong></div><div style="display:flex;gap:4px"><button class="plat-btn" style="margin:0;padding:1px 7px" id="tc-gist">${modeLbl}</button><button class="plat-btn" style="margin:0;padding:1px 7px" id="tc-clr">Clear</button></div></div><div class="tc-feed" id="tc-feed"></div><div id="tc-prev" style="display:none;background:#f0e0d6;padding:4px 8px;font-size:11px;border-top:1px solid #d9bfb7"></div><div class="tc-bar"><button class="plat-btn" style="margin:0;padding:3px 7px" id="tc-pic" title="Attach Image/GIF (1s cooldown)">Img/GIF</button><input class="tc-in" id="tc-msg" placeholder="Type message or Ctrl+V paste image..."><button class="plat-btn" style="margin:0;padding:3px 10px" id="tc-send">Post</button></div></div>`, 440, true);
+      const feed = w.querySelector("#tc-feed"), msgIn = w.querySelector("#tc-msg"), prev = w.querySelector("#tc-prev"), gistBtn = w.querySelector("#tc-gist");
+      const statusEl = document.createElement("div");
+      statusEl.style.cssText = "font-size:10px;color:#b00;padding:2px 8px;background:#ffffee";
+      w.querySelector(".tc-wrap").insertBefore(statusEl, w.querySelector(".tc-bar"));
+
+      gistBtn.onclick = () => {
+        const gw = openWin("TetoChan Gist Sync", `Gist ID:<input class="plat-input" id="g-id" value="${escapeHtml(gistCfg.id)}" placeholder="Paste Gist ID...">Token (gist scope):<input type="password" class="plat-input" id="g-tk" value="${escapeHtml(gistCfg.tok)}" placeholder="ghp_..."><div style="display:flex;justify-content:space-between"><button class="plat-btn" id="g-off">Local Only</button><button class="plat-btn" id="g-on">Save &amp; Connect</button></div>`, 310);
+        gw.querySelector("#g-off").onclick = () => { gistCfg = { id: "", tok: "" }; localStorage.removeItem("tetochan_gist_cfg"); gistBtn.textContent = "Connect Gist"; gw.remove(); };
+        gw.querySelector("#g-on").onclick = () => {
+          gistCfg = { id: gw.querySelector("#g-id").value.trim(), tok: gw.querySelector("#g-tk").value.trim() };
+          localStorage.setItem("tetochan_gist_cfg", JSON.stringify(gistCfg));
+          gistBtn.textContent = gistCfg.id ? "Gist: Connected" : "Connect Gist";
+          gw.remove();
+          syncTetoChan().then(renderFeed);
+        };
+      };
+
+      function setImgDraft(dataUrl) {
+        const now = Date.now();
+        if (now - tcLastImgAt < 1000) { statusEl.textContent = "Image/GIF cooldown: wait 1 second between images!"; return; }
+        tcLastImgAt = now; tcPendingImg = dataUrl;
+        prev.style.display = "flex"; prev.style.justifyContent = "space-between";
+        prev.innerHTML = `<span>Attached Image/GIF ready</span><u style="cursor:pointer" id="tc-rm-img">Remove</u>`;
+        prev.querySelector("#tc-rm-img").onclick = () => { tcPendingImg = ""; prev.style.display = "none"; };
+        statusEl.textContent = "";
+      }
+
+      function renderFeed() {
+        const wasBottom = feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 20;
+        feed.innerHTML = "";
+        const merged = [];
+        tcPosts.forEach((p) => {
+          const mode = tcBlocked[p.user] || "ok";
+          if (mode === "mute") return;
+          if (mode === "2s") {
+            const prevT = tcLastShownAt[p.user] || 0;
+            if (p.ts - prevT < 2000) return;
+            tcLastShownAt[p.user] = p.ts;
+          }
+          const last = merged.at(-1);
+          if (last && last.user === p.user && last.text === p.text && !p.img && !last.img) {
+            last.repeatCount = (last.repeatCount || 1) + 1;
+          } else {
+            merged.push({ ...p, repeatCount: 1 });
+          }
+        });
+
+        merged.forEach((p, i) => {
+          const card = document.createElement("div");
+          card.className = "tc-post";
+          const pfpSt = p.pfp ? `background-image:url('${p.pfp}')` : "";
+          const formatted = p.text.split("\n").map(line => line.startsWith(">") ? `<span class="tc-green">${escapeHtml(line)}</span>` : escapeHtml(line)).join("<br>");
+          const spamBadge = p.letterSpam ? `<span class="tc-badge">letter spam x${p.letterSpam}</span>` : "";
+          const repeatBadge = p.repeatCount > 1 ? `<span class="tc-badge">said x${p.repeatCount} lately</span>` : "";
+          const blkLabel = tcBlocked[p.user] === "2s" ? "[2s Slowed - Click to Unblock]" : "[Block / 2s Throttle]";
+          card.innerHTML = `<div class="tc-meta"><div class="pfp-box" style="width:20px;height:20px;${escapeHtml(pfpSt)}"></div><span class="tc-name">${escapeHtml(p.user)}</span><span class="tc-no">${escapeHtml(p.time)} No.${i + 1}</span><span class="tc-blk" data-u="${escapeHtml(p.user)}">${blkLabel}</span></div><div class="tc-msg">${formatted}${spamBadge}${repeatBadge}</div>${p.img ? `<img class="tc-img" src="${escapeHtml(p.img)}">` : ""}`;
+          card.querySelector(".tc-blk").onclick = () => { tcBlocked[p.user] = tcBlocked[p.user] === "2s" ? "ok" : "2s"; tcLastShownAt = {}; renderFeed(); };
+          feed.appendChild(card);
+        });
+        if (wasBottom) feed.scrollTop = feed.scrollHeight;
+      }
+
+      async function sendPost() {
+        const raw = msgIn.value.trim();
+        if (!raw && !tcPendingImg) return;
+        const { cleaned, totalCollapsed } = collapseLetterSpam(raw);
+        const user = currentUser ? currentUser.name : "Anonymous";
+        const pfp = currentUser ? currentUser.pfp : "";
+        const d = new Date();
+        const post = { user, pfp, text: cleaned, img: tcPendingImg, letterSpam: totalCollapsed, ts: Date.now(), time: `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}` };
+        msgIn.value = ""; tcPendingImg = ""; prev.style.display = "none"; statusEl.textContent = "";
+        await syncTetoChan(post);
+        renderFeed();
+      }
+
+      msgIn.addEventListener("paste", (e) => {
+        const file = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith("image/"));
+        if (!file) return;
+        e.preventDefault();
+        const r = new FileReader(); r.onload = () => setImgDraft(r.result); r.readAsDataURL(file);
+      });
+
+      w.querySelector("#tc-pic").onclick = () => {
+        tcImgPick.onchange = (e) => { const f = e.target.files.item(0); if (!f) return; const r = new FileReader(); r.onload = () => setImgDraft(r.result); r.readAsDataURL(f); tcImgPick.value = ""; };
+        tcImgPick.click();
+      };
+
+      w.querySelector("#tc-send").onclick = sendPost;
+      msgIn.onkeydown = (e) => { if (e.key === "Enter") sendPost(); };
+      w.querySelector("#tc-clr").onclick = () => { tcPosts = []; localStorage.removeItem(TC_KEY); renderFeed(); };
+
+      window.addEventListener("storage", (e) => { if (e.key === TC_KEY) { syncTetoChan().then(renderFeed); } });
+      const poll = setInterval(async () => { if (!document.body.contains(w)) { clearInterval(poll); return; } await syncTetoChan(); renderFeed(); }, 2500);
+      syncTetoChan().then(renderFeed);
+    }
+
+    const tcPrevRun = runCmd;
+    runCmd = function(c, el) {
+      if (c === "open-tc") { openTetoChan(); return; }
+      tcPrevRun(c, el);
+    };
+        /* PART 11: CUSTOM BROWSER TAB FAVICON (TitleIcon.png) */
+    const fav = document.createElement("link");
+    fav.rel = "icon";
+    fav.type = "image/png";
+    fav.href = "TitleIcon.png";
+function fixYtInput(input) {
+  try {
+    const val = input.value.trim();
+    const url = new URL(val.startsWith('http') ? val : 'https://' + val);
+    let id = '';
+
+    if (url.hostname.includes('youtube.com')) {
+      if (url.pathname === '/watch') {
+        id = url.searchParams.get('v');
+      } else if (url.pathname.startsWith('/shorts/')) {
+        id = url.pathname.split('/')[2];
+      }
+    } else if (url.hostname === 'youtu.be') {
+      id = url.pathname.slice(1);
+    }
+
+    if (id) {
+      input.value = atob('aHR0cHM6Ly93d3cueW91dHViZS1ub2Nvb2tpZS5jb20vZW1iZWQv') + id;
+    }
+  } catch (err) {}
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+    fixYtInput(e.target);
+  }
+}, true);
+
+document.addEventListener('click', (e) => {
+  if (e.target.textContent && e.target.textContent.trim() === 'Go') {
+    const input = e.target.closest('div')?.querySelector('input');
+    if (input) fixYtInput(input);
+  }
+}, true);
+(function() {
+  let zoomLevel = 1.0;
+
+  function applyIframeZoom() {
+    document.querySelectorAll('iframe').forEach(frame => {
+      if (frame.parentElement) frame.parentElement.style.overflow = 'hidden';
+      if (zoomLevel === 1.0) {
+        frame.style.removeProperty('transform');
+        frame.style.removeProperty('transform-origin');
+        frame.style.removeProperty('width');
+        frame.style.removeProperty('height');
+      } else {
+        frame.style.setProperty('transform-origin', '0 0', 'important');
+        frame.style.setProperty('transform', `scale(${zoomLevel})`, 'important');
+        frame.style.setProperty('width', `${(100 / zoomLevel).toFixed(2)}%`, 'important');
+        frame.style.setProperty('height', `${(100 / zoomLevel).toFixed(2)}%`, 'important');
+      }
+    });
+    const label = document.getElementById('air-zoom-label');
+    if (label) label.textContent = Math.round(zoomLevel * 100) + '%';
+  }
+
+  function addZoomUI() {
+    if (document.getElementById('air-zoom-box')) return;
+    const allEls = Array.from(document.querySelectorAll('button, input[type="button"], input[type="submit"], div, span'));
+    const goBtn = allEls.find(el => el.children.length === 0 && (el.textContent?.trim() === 'Go' || el.value?.trim() === 'Go'));
+    if (!goBtn || !goBtn.parentElement) return;
+
+    const box = document.createElement('span');
+    box.id = 'air-zoom-box';
+    box.style.cssText = 'display:inline-flex;align-items:center;gap:2px;margin-left:4px;flex-shrink:0;';
+
+    const btnStyle = 'padding:1px 6px;font-family:inherit;font-size:12px;cursor:pointer;background:#eee;color:#000;border:1px solid #000;box-shadow:1px 1px 0 #000;';
+
+    const outBtn = document.createElement('button');
+    outBtn.type = 'button';
+    outBtn.textContent = '-';
+    outBtn.style.cssText = btnStyle;
+    outBtn.onclick = (e) => {
+      e.stopPropagation();
+      zoomLevel = Math.max(0.25, +(zoomLevel - 0.1).toFixed(2));
+      applyIframeZoom();
+    };
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.id = 'air-zoom-label';
+    resetBtn.textContent = '100%';
+    resetBtn.style.cssText = btnStyle;
+    resetBtn.onclick = (e) => {
+      e.stopPropagation();
+      zoomLevel = 1.0;
+      applyIframeZoom();
+    };
+
+    const inBtn = document.createElement('button');
+    inBtn.type = 'button';
+    inBtn.textContent = '+';
+    inBtn.style.cssText = btnStyle;
+    inBtn.onclick = (e) => {
+      e.stopPropagation();
+      zoomLevel = Math.min(2.5, +(zoomLevel + 0.1).toFixed(2));
+      applyIframeZoom();
+    };
+
+    box.append(outBtn, resetBtn, inBtn);
+    goBtn.insertAdjacentElement('afterend', box);
+  }
+
+  window.addEventListener('load', addZoomUI);
+  document.addEventListener('click', () => setTimeout(addZoomUI, 50), true);
+})();
+  </script>
+
+<!-- === TETOS: SPECIAL -> PLUGINS (TETO SHIMEJI @ 0.5s TICK) === -->
+<script>
+(() => {
+  const SPRITE_PATH = "./shimeji_teto/";
+  const ICON_SRC = "TetoIconShimeji.jpg";
+  const FRAME_MS = 500; // Exact 0.5s sprite interval
+
+     const TETO_FRAMES = {
+    idle:  ["shime1.png", "shime1-2.png", "shime1-3.png", "shime1-4.png", "shime7-1.png", "shime7-2.png", "shime7-3.png"],
+    walk:  ["shime2-1.png", "shime2-2.png", "shime2-3.png"],
+    fall:  ["shime3-1.png", "shime3-2.png"],
+    drag:  ["shime4-1.png", "shime4-2.png", "shime4-3.png", "shime4-4.png", "shime4-5.png", "shime4-6.png", "shime4-7.png"],
+    sit:   ["Shime5-1.png", "Shime5-2.png", "Shime5-3.png", "Shime5-4.png", "Shime9-1.png", "Shime9-2.png", "Shime9-3.png", "Shime9-4.png"],
+    poke:  ["shime13-1.png"]
+  };
+
+
+
+  const customSprites = {};
+  const getSpriteSrc = (fn) => customSprites[fn] || (SPRITE_PATH + fn);
+
+  function getExtPrefs() {
+    if (!currentUser) return { shimeji: false, maxCount: 2, scale: 96 };
+    if (!currentUser.extPrefs) currentUser.extPrefs = { shimeji: false, maxCount: 2, scale: 96 };
+    return currentUser.extPrefs;
+  }
+
+  // Add "Plugins..." inside the existing "Special" menu (specDrop)
+  specDrop.appendChild(Object.assign(document.createElement("div"), { className: "drop-sep" }));
+  const plugItem = Object.assign(document.createElement("div"), {
+    className: "drop-item",
+    textContent: "Plugins..."
+  });
+  plugItem.dataset.cmd = "open-plugins";
+  specDrop.appendChild(plugItem);
+
+  const activePets = [];
+
+  class TetoShimeji {
+    constructor(x, y) {
+      const sz = getExtPrefs().scale;
+      this.x = x ?? Math.max(20, Math.random() * Math.max(60, desktop.clientWidth - sz - 20));
+      this.y = y ?? 8;
+      this.vy = 0;
+      this.dir = Math.random() < 0.5 ? 1 : -1;
+      this.state = "fall";
+      this.frameIdx = 0;
+      this.dragging = false;
+      this.stateTimer = 0;
+
+      this.el = document.createElement("img");
+      this.el.src = getSpriteSrc("shime3-1.png");
+      this.el.draggable = false;
+      Object.assign(this.el.style, {
+        position: "absolute",
+        left: `${this.x}px`,
+        top: `${this.y}px`,
+        width: `${sz}px`,
+        height: "auto",
+        zIndex: "4800",
+        cursor: "grab",
+        userSelect: "none"
+      });
+
+      this.onMove = (e) => {
+        if (!this.dragging) return;
+        this.moved = true;
+        const dRect = desktop.getBoundingClientRect();
+        const w = this.el.offsetWidth || getExtPrefs().scale;
+        const h = this.el.offsetHeight || w;
+        this.x = Math.max(0, Math.min(desktop.clientWidth - w, (e.clientX - dRect.left) - this.offX));
+        this.y = Math.max(0, Math.min(desktop.clientHeight - h, (e.clientY - dRect.top) - this.offY));
+        this.el.style.left = `${this.x}px`;
+        this.el.style.top = `${this.y}px`;
+      };
+
+      this.onUp = () => {
+        if (!this.dragging) return;
+        this.dragging = false;
+        this.el.style.cursor = "grab";
+        if (!this.moved) {
+          this.state = "poke";
+          this.frameIdx = 0;
+          this.stateTimer = 4; // 4 * 0.5s = 2.0s poke reaction
+        } else {
+          this.state = "fall";
+          this.vy = 0;
+          this.frameIdx = 0;
+        }
+      };
+
+      this.el.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        this.dragging = true;
+        this.moved = false;
+        this.state = "drag";
+        this.frameIdx = 0;
+        this.el.style.cursor = "grabbing";
+        const dRect = desktop.getBoundingClientRect();
+        this.offX = (e.clientX - dRect.left) - this.x;
+        this.offY = (e.clientY - dRect.top) - this.y;
+      });
+
+      window.addEventListener("mousemove", this.onMove);
+      window.addEventListener("mouseup", this.onUp);
+      desktop.appendChild(this.el);
+      activePets.push(this);
+    }
+
+    getSurfaceY() {
+      const petW = this.el.offsetWidth || getExtPrefs().scale;
+      const petH = this.el.offsetHeight || petW;
+      let bestY = desktop.clientHeight - petH;
+      const centerX = this.x + petW * 0.5;
+      const feetY = this.y + petH;
+
+      desktop.querySelectorAll(".plat-win").forEach((w) => {
+        if (w.classList.contains("maximized")) return;
+        const winTop = w.offsetTop;
+        const winLeft = w.offsetLeft;
+        const winWidth = w.offsetWidth;
+        if (winTop < 28) return;
+        if (centerX >= winLeft + 8 && centerX <= winLeft + winWidth - 8) {
+          const perchY = winTop - petH + 12;
+          if (perchY >= 0 && feetY <= winTop + 18 && perchY < bestY) {
+            bestY = perchY;
+          }
+        }
+      });
+
+      return Math.max(0, bestY);
+    }
+
+    tickSprite() {
+      const frames = TETO_FRAMES[this.state] || TETO_FRAMES.idle;
+      this.el.src = getSpriteSrc(frames[this.frameIdx % frames.length]);
+      this.frameIdx++;
+      this.el.style.transform = (this.dir === 1 && this.state === "walk") ? "scaleX(-1)" : "scaleX(1)";
+
+      if (this.dragging) return;
+      if (this.stateTimer > 0) {
+        this.stateTimer--;
+        if (this.stateTimer === 0 && this.state !== "fall") this.pickNextBehavior();
+        return;
+      }
+      if (this.state !== "fall" && Math.random() < 0.25) this.pickNextBehavior();
+    }
+
+    pickNextBehavior() {
+      const r = Math.random();
+      if (r < 0.45) {
+        this.state = "walk";
+        this.dir = Math.random() < 0.5 ? -1 : 1;
+        this.stateTimer = 4 + Math.floor(Math.random() * 6);
+      } else if (r < 0.75) {
+        this.state = "sit";
+        this.stateTimer = 4 + Math.floor(Math.random() * 6);
+      } else {
+        this.state = "idle";
+        this.stateTimer = 3 + Math.floor(Math.random() * 5);
+      }
+      this.frameIdx = 0;
+    }
+
+    tickPhysics() {
+      if (this.dragging || isLocked || !currentUser) return;
+      const floorY = this.getSurfaceY();
+      const petW = this.el.offsetWidth || getExtPrefs().scale;
+      const maxX = Math.max(0, desktop.clientWidth - petW);
+
+      if (this.y < floorY - 2) {
+        this.state = "fall";
+        this.vy = Math.min(this.vy + 0.65, 11);
+        this.y = Math.min(floorY, this.y + this.vy);
+        if (this.y >= floorY) {
+          this.vy = 0;
+          this.pickNextBehavior();
+        }
+      } else {
+        this.y = floorY;
+        if (this.state === "walk") {
+          this.x += this.dir * 1.4;
+          if (this.x <= 0) { this.x = 0; this.dir = 1; }
+          if (this.x >= maxX) { this.x = maxX; this.dir = -1; }
+        }
+      }
+      this.el.style.left = `${this.x}px`;
+      this.el.style.top = `${this.y}px`;
+    }
+
+    destroy() {
+      window.removeEventListener("mousemove", this.onMove);
+      window.removeEventListener("mouseup", this.onUp);
+      this.el.remove();
+    }
+  }
+
+  function syncShimejis() {
+    const prefs = getExtPrefs();
+    const target = (currentUser && prefs.shimeji) ? prefs.maxCount : 0;
+    while (activePets.length > target) activePets.pop().destroy();
+    while (activePets.length < target) new TetoShimeji();
+    activePets.forEach((p) => { p.el.style.width = `${prefs.scale}px`; });
+  }
+
+  function openPluginsWindow() {
+    const prefs = getExtPrefs();
+    const w = openWin("Plugins", `
+      <div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #777;padding:8px">
+        <img src="${ICON_SRC}" style="width:42px;height:42px;object-fit:cover;border:1px solid #222;flex-shrink:0">
+        <div style="flex:1">
+          <div style="font-weight:bold">Teto Shimeji</div>
+          <div style="font-size:11px;color:#444">Desktop mascot (0.5s sprite cycle)</div>
+        </div>
+        <label style="font-weight:bold;display:flex;align-items:center;gap:4px">
+          <input type="checkbox" id="ext-sh-on" ${prefs.shimeji ? "checked" : ""}> On
+        </label>
+      </div>
+      <div style="background:#fff;border:1px solid #777;border-top:none;padding:8px;display:flex;flex-direction:column;gap:6px">
+        <label>Active Tetos: <b id="ext-sh-cval">${prefs.maxCount}</b>
+          <input type="range" id="ext-sh-cnt" min="1" max="8" value="${prefs.maxCount}" style="width:100%">
+        </label>
+        <label>Size (px): <b id="ext-sh-sval">${prefs.scale}</b>
+          <input type="range" id="ext-sh-sz" min="64" max="180" value="${prefs.scale}" style="width:100%">
+        </label>
+        <label style="font-size:11px">Load Custom Shimeji Folder:
+          <input type="file" id="ext-sh-dir" webkitdirectory multiple accept="image/png,image/gif" style="font-size:11px;margin-top:3px">
+        </label>
+        <button class="plat-btn" id="ext-sh-rst" style="margin-top:2px">Reset to Default Teto</button>
+      </div>
+    `, 310);
+
+    const onCb = w.querySelector("#ext-sh-on");
+    const cntSl = w.querySelector("#ext-sh-cnt");
+    const szSl = w.querySelector("#ext-sh-sz");
+    const dirIn = w.querySelector("#ext-sh-dir");
+    const rstBtn = w.querySelector("#ext-sh-rst");
+
+    const apply = () => {
+      const p = getExtPrefs();
+      p.shimeji = onCb.checked;
+      p.maxCount = Number(cntSl.value);
+      p.scale = Number(szSl.value);
+      w.querySelector("#ext-sh-cval").textContent = p.maxCount;
+      w.querySelector("#ext-sh-sval").textContent = p.scale;
+      saveAccounts();
+      syncShimejis();
+    };
+
+    onCb.onchange = apply;
+    cntSl.oninput = apply;
+    szSl.oninput = apply;
+
+    dirIn.onchange = (e) => {
+      const files = Array.from(e.target.files).filter((f) => /\.(png|gif)$/i.test(f.name));
+      if (!files.length) return;
+
+      Object.keys(customSprites).forEach((k) => delete customSprites[k]);
+      const byLower = {};
+      files.forEach((f) => {
+        const base = f.name.split("/").pop();
+        const url = URL.createObjectURL(f);
+        customSprites[base] = url;
+        byLower[base.toLowerCase()] = url;
+      });
+
+      const fallbackMap = {
+        "shime2-1.png": "shime2.png", "shime2-2.png": "shime3.png", "shime2-3.png": "shime2.png",
+        "shime3-1.png": "shime4.png", "shime3-2.png": "shime4.png",
+        "shime4-1.png": "shime5.png", "shime4-2.png": "shime6.png", "shime4-3.png": "shime7.png",
+        "shime5-1.png": "shime11.png", "shime9-1.png": "shime26.png",
+        "shime6-1.png": "shime12.png", "shime6-2.png": "shime13.png", "shime6-3.png": "shime14.png",
+        "shime13-1.png": "shime18.png"
+      };
+
+      Object.values(TETO_FRAMES).flat().forEach((expected) => {
+        if (customSprites[expected]) return;
+        const lowerHit = byLower[expected.toLowerCase()];
+        const stdHit = fallbackMap[expected.toLowerCase()] && byLower[fallbackMap[expected.toLowerCase()]];
+        customSprites[expected] = lowerHit || stdHit || byLower["shime1.png"] || Object.values(byLower)[0];
+      });
+
+      syncShimejis();
+    };
+
+      rstBtn.onclick = () => {
+      Object.keys(customSprites).forEach((k) => delete customSprites[k]);
+      dirIn.value = "";
+      syncShimejis();
+    };
+  }
+
+  const extPrevRun = runCmd;
+  runCmd = function(c, el) {
+    if (c === "open-plugins") { openPluginsWindow(); return; }
+    extPrevRun(c, el);
+  };
+
+    const extPrevLoadUser = loadUserSession;
+  loadUserSession = function(acc) {
+    extPrevLoadUser(acc);
+    syncShimejis();
+  };
+
+  const extPrevShowAuth = showAuthScreen;
+  showAuthScreen = function(lockMode = false) {
+    extPrevShowAuth(lockMode);
+    if (!lockMode) {
+      while (activePets.length) activePets.pop().destroy();
+    }
+  };
+
+  setInterval(() => {
+    if (!isLocked && currentUser) activePets.forEach((p) => p.tickSprite());
+  }, FRAME_MS);
+
+  const petLoop = () => {
+    activePets.forEach((p) => p.tickPhysics());
+    requestAnimationFrame(petLoop);
+  };
+  requestAnimationFrame(petLoop);
+// === PLUGIN 2: MODEL LOADER (PART 1: STORAGE & STAGE) ===
+const Z0 = Array(3).fill(0), DB_NAME = "TetOS_Models_DB", STORE_NAME = "models";
+const DEFAULT_TETO_URL = "./TetoVoicePeak/Kasane%20Teto%20Voicepeak%20v1.0%20%28Default%29%20PMX%20v1.0%20%28No%20SPH%29.pmx";
+const openModelDB = () => new Promise((r, j) => { const q = indexedDB.open(DB_NAME, 1); q.onupgradeneeded = () => q.result.createObjectStore(STORE_NAME); q.onsuccess = () => r(q.result); q.onerror = () => j(q.error); });
+const saveUserModel = async (u, p) => { const d = await openModelDB(); return new Promise((r, j) => { const t = d.transaction(STORE_NAME, "readwrite"); t.objectStore(STORE_NAME).put(p, u); t.oncomplete = r; t.onerror = () => j(t.error); }); };
+const loadUserModel = async (u) => { const d = await openModelDB(); return new Promise((r) => { const t = d.transaction(STORE_NAME, "readonly"), q = t.objectStore(STORE_NAME).get(u); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); }); };
+
+function getModelPrefs() {
+  if (!currentUser) return { enabled: false };
+  if (!currentUser.modelPrefs) currentUser.modelPrefs = { enabled: false, stagePx: 240, fps: 30, lookAtCursor: true, springPhysics: true, randomYawn: true, customPoseType: "standard", posX: null, posY: null, skirtOffset: [-0.22, 0, 0.08], triggers: { idle: "none", poke: "笑い", drag: "びっくり", login: "笑い" }, poses: { idle: "relaxed", poke: "relaxed", drag: "relaxed" }, customBones: { head: [0.03, 0, 0.04], spine: [0.02, 0, 0], leftUpperArm: [0.05, -0.06, -1.18], rightUpperArm: [0.05, 0.06, 1.18], leftLowerArm: [0, -0.22, -0.18], rightLowerArm: [0, 0.22, 0.18] }, importedPoseData: null };
+  const p = currentUser.modelPrefs;
+  p.skirtOffset ||= [-0.22, 0, 0.08]; p.springPhysics ??= true; p.randomYawn ??= true; p.customPoseType ||= "standard";
+  p.exprPlus ||= { liveLayers: {}, presets: {}, soloMorph: "" };
+  p.visualFX ||= { outlines: false, outlineWidth: 0.003, outlineColor: "#1a1a1a", lightColor: "#ffffff", keyPower: 1.8, ambPower: 0.9, lightX: 1.0, lightY: 2.0 };
+  return p;
+}
+
+let stageEl = null, hitEl = null, renderer = null, scene = null, camera = null, activeMMD = null, mmdBaseY = 0;
+let mmdBoneMap = {}, mmdBaseRot = {}, springBones = [], activeBlobUrls = [], availableExpressions = [], blinkMorphName = null, yawnMorphName = null;
+let activeExpr = { name: "none", timer: 0 }, activePoseMode = "idle", posePreviewTimer = null, isDraggingModel = false, dragOffX = 0, dragOffY = 0, dragMoved = false, lastStageX = 0, lastStageY = 0, dragVelX = 0, dragVelY = 0, yawnTimer = 0, nextYawnIn = 12, mouseNorm = { x: 0, y: 0 };
+let THREE = null, MMDLoader = null, TGALoader = null;
+
+async function ensure3DEngines() {
+  if (THREE) return;
+  THREE = await import("three");
+  ({ MMDLoader } = await import("three/addons/loaders/MMDLoader.js"));
+  ({ TGALoader } = await import("three/addons/loaders/TGALoader.js"));
+}
+
+const getStagePixels = () => Math.max(120, Math.min(360, Number(getModelPrefs().stagePx) || 240));
+const isSittingPoseActive = () => { const p = getModelPrefs(), c = p.poses[activePoseMode] || p.poses.idle || "relaxed"; return c === "sit" || ((c === "custom" || c === "imported") && p.customPoseType === "sit"); };
+const getMaxStageTop = () => !stageEl ? desktop.clientHeight : Math.max(0, desktop.clientHeight - stageEl.offsetHeight + (isSittingPoseActive() ? Math.round(stageEl.offsetHeight * 0.38) : 0));
+
+function clampStagePosition() {
+  if (!stageEl) return;
+  const mx = Math.round(stageEl.offsetWidth * 0.25);
+  stageEl.style.left = Math.max(-mx, Math.min(Math.max(0, desktop.clientWidth - stageEl.offsetWidth + mx), stageEl.offsetLeft)) + "px";
+  stageEl.style.top = Math.max(0, Math.min(getMaxStageTop(), stageEl.offsetTop)) + "px";
+}
+
+function applyStageSize(px) {
+  if (!stageEl || !renderer || !camera) return;
+  const h = Math.round(px * 1.45), w = Math.round(px * 1.15);
+  stageEl.style.width = w + "px"; stageEl.style.height = h + "px";
+  camera.aspect = w / h; camera.updateProjectionMatrix(); renderer.setSize(w, h); clampStagePosition();
+}
+
+function destroyModelStage() {
+  clearTimeout(posePreviewTimer); mmdBoneMap = {}; mmdBaseRot = {}; springBones = []; blinkMorphName = null; yawnMorphName = null;
+  activeBlobUrls.forEach((u) => URL.revokeObjectURL(u)); activeBlobUrls = [];
+  if (renderer) { renderer.dispose(); renderer = null; }
+  if (stageEl) { stageEl.remove(); stageEl = null; hitEl = null; }
+  activeMMD = null; availableExpressions = [];
+}
+// === PLUGIN 2: MODEL LOADER (PART 2: MOUNT & POSES) ===
+window.addEventListener("mousemove", (e) => {
+  mouseNorm.x = (e.clientX / window.innerWidth) * 2 - 1; mouseNorm.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  if (!isDraggingModel || !stageEl) return;
+  dragMoved = true; const r = desktop.getBoundingClientRect(), mx = Math.round(stageEl.offsetWidth * 0.25);
+  const nx = Math.max(-mx, Math.min(Math.max(0, desktop.clientWidth - stageEl.offsetWidth + mx), (e.clientX - r.left) - dragOffX));
+  const ny = Math.max(0, Math.min(getMaxStageTop(), (e.clientY - r.top) - dragOffY));
+  dragVelX += (nx - lastStageX) * 0.05; dragVelY += (ny - lastStageY) * 0.05;
+  lastStageX = nx; lastStageY = ny; stageEl.style.left = nx + "px"; stageEl.style.top = ny + "px";
+});
+window.addEventListener("mouseup", () => {
+  if (!isDraggingModel || !stageEl) return;
+  isDraggingModel = false; if (hitEl) hitEl.style.cursor = "grab";
+  const p = getModelPrefs(); p.posX = stageEl.offsetLeft; p.posY = stageEl.offsetTop; saveAccounts();
+  activeExpr.timer = 0.2; dragVelY += 0.65; clearTimeout(posePreviewTimer);
+  if (!dragMoved) {
+    activePoseMode = "poke"; dragVelX += (Math.random() > 0.5 ? 0.8 : -0.8); triggerExpression(p.triggers.poke, 2);
+    posePreviewTimer = setTimeout(() => { if (!isDraggingModel) { activePoseMode = "idle"; clampStagePosition(); } }, 2000);
+  } else { activePoseMode = "idle"; clampStagePosition(); }
+});
+
+const MMD_BONE_ALIASES = { head: ["頭"], neck: ["首"], spine: ["上半身"], hips: ["下半身"], leftUpperArm: ["左腕"], rightUpperArm: ["右腕"], leftLowerArm: ["左ひじ"], rightLowerArm: ["右ひじ"], leftUpperLeg: ["左足D", "左足"], rightUpperLeg: ["右足D", "右足"], leftLowerLeg: ["左ひざD", "左ひざ"], rightLowerLeg: ["右ひざD", "右ひざ"], leftFoot: ["左足首D", "左足首"], rightFoot: ["右足首D", "右足首"] };
+const triggerExpression = (n, s = 2) => { if (n && n !== "none") activeExpr = { name: n, timer: s }; };
+const POSE_PRESETS = {
+  tpose: { head: Z0, spine: Z0, hips: Z0, leftUpperArm: Z0, rightUpperArm: Z0, leftLowerArm: Z0, rightLowerArm: Z0, leftUpperLeg: Z0, rightUpperLeg: Z0, leftLowerLeg: Z0, rightLowerLeg: Z0, leftFoot: Z0, rightFoot: Z0 },
+  relaxed: { head: [-0.25, 0, 0.04], spine: [0.25, 0, 0], hips: [0.1, 0.1, 0], leftUpperArm: [0, 0.15, -1.25], rightUpperArm: [0.05, 0.3, 1.25], leftLowerArm: [0.3, -1, -0.2], rightLowerArm: [0.35, 0.7, 0], leftUpperLeg: [0, -0.25, 0], rightUpperLeg: Z0, leftLowerLeg: [-0.05, 0, 0], rightLowerLeg: [-0.1, 0, 0], rightFoot: [0, 0.05, 0] },
+  sit: { head: [0.03, 0, 0.04], spine: [0.04, 0, 0], hips: Z0, leftUpperArm: [0.05, -0.06, -1.18], rightUpperArm: [0.05, 0.06, 1.18], leftLowerArm: [0, -0.22, -0.18], rightLowerArm: [0, 0.22, 0.18], leftUpperLeg: [1.45, 0, -0.06], rightUpperLeg: [1.45, 0, 0.06], leftLowerLeg: [-1.45, 0, 0], rightLowerLeg: [-1.45, 0, 0] },
+  yawn: { head: [-0.28, 0.06, 0.08], spine: [-0.14, 0.03, 0], leftUpperArm: [-0.55, -0.18, -2.55], rightUpperArm: [-0.55, 0.18, 2.55], leftLowerArm: [-0.18, 0.12, -0.12], rightLowerArm: [-0.18, -0.12, 0.12], leftUpperLeg: [0, 0, -0.03], rightUpperLeg: [0, 0, 0.03] },
+  handsBack: { head: [0.03, 0, 0.04], spine: [0.02, 0, 0], hips: [0.1, 0.1, 0], leftUpperArm: [0, 0.15, -1.4], rightUpperArm: [0.05, 0.3, 1.4], leftLowerArm: [-0.15, 2.2, 0.3], rightLowerArm: [-0.9, -0.55, 1.85], leftUpperLeg: [0, 0.45, 0], rightUpperLeg: [0, -0.35, 0], leftLowerLeg: [-0.05, 0, 0], rightLowerLeg: [-0.1, 0, 0] },
+  thinking: { head: [-0.25, 0, 0.04], spine: [0.2, -0.1, 0.05], hips: [0.1, 0.1, 0], leftUpperArm: [-0.2, -0.25, -1.45], rightUpperArm: [1.6, -0.85, 1.15], leftLowerArm: [0.7, -0.25, 0.25], rightLowerArm: [-0.15, -0.15, 1.6], leftUpperLeg: [0, 0.05, 0], rightUpperLeg: [0, 0, 0.05], leftLowerLeg: [-0.05, 0, 0], rightLowerLeg: [-0.1, 0, 0], leftFoot: [0, 0.05, -0.1], rightFoot: [0, 0.05, -0.1] },
+  attention: { head: Z0, spine: Z0, hips: Z0, leftUpperArm: [0, 0, -1.35], rightUpperArm: [0, 0, 1.35], leftLowerArm: Z0, rightLowerArm: Z0, leftUpperLeg: Z0, rightUpperLeg: Z0, leftLowerLeg: Z0, rightLowerLeg: Z0 },
+  wideStance: { head: [-0.25, 0, 0.04], spine: [0.25, 0, 0], hips: [0.1, 0.1, 0], leftUpperArm: [-0.9, 0.1, -1], rightUpperArm: [-1.15, 0.25, 0.85], leftLowerArm: [0.8, -1.95, -0.3], rightLowerArm: [0.8, 1.7, -0.05], leftUpperLeg: [0, 0.05, 0.3], rightUpperLeg: [0, 0, -0.35], leftLowerLeg: [-0.05, 0, 0], rightLowerLeg: [-0.1, 0, 0], leftFoot: [0, 0.05, -0.1], rightFoot: [0, 0.05, 0.2] }
+};
+
+async function mountModelFromDB() {
+  destroyModelStage(); const prefs = getModelPrefs(); if (!currentUser || !prefs.enabled) return;
+  const rec = await loadUserModel(currentUser.name); if (!rec?.mainBuffer) return;
+  await ensure3DEngines();
+  const px = getStagePixels(), sH = Math.round(px * 1.45), sW = Math.round(px * 1.15);
+  stageEl = document.createElement("div"); Object.assign(stageEl.style, { position: "absolute", width: sW + "px", height: sH + "px", left: (prefs.posX ?? Math.max(10, desktop.clientWidth - sW - 40)) + "px", top: (prefs.posY ?? Math.max(0, desktop.clientHeight - sH)) + "px", zIndex: "4750", pointerEvents: "none", userSelect: "none" });
+  hitEl = document.createElement("div"); Object.assign(hitEl.style, { position: "absolute", left: "24%", top: "4%", width: "52%", height: "94%", pointerEvents: "auto", cursor: "grab" });
+  hitEl.onmousedown = (e) => { e.stopPropagation(); clearTimeout(posePreviewTimer); isDraggingModel = true; dragMoved = false; lastStageX = stageEl.offsetLeft; lastStageY = stageEl.offsetTop; hitEl.style.cursor = "grabbing"; activePoseMode = "drag"; triggerExpression(getModelPrefs().triggers.drag, 999); const r = desktop.getBoundingClientRect(); dragOffX = (e.clientX - r.left) - stageEl.offsetLeft; dragOffY = (e.clientY - r.top) - stageEl.offsetTop; };
+  stageEl.appendChild(hitEl); desktop.appendChild(stageEl);
+
+  scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(28, sW / sH, 0.05, 100);
+  renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: "low-power" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(sW, sH); renderer.domElement.style.pointerEvents = "none"; stageEl.appendChild(renderer.domElement);
+  const lt = new THREE.DirectionalLight(0xffffff, 1.8); lt.position.set(1, 2, 2); scene.add(lt, new THREE.AmbientLight(0xffffff, 0.9));
+
+  const mainUrl = URL.createObjectURL(new Blob([rec.mainBuffer])); activeBlobUrls.push(mainUrl);
+  const texMap = {}; Object.entries(rec.extraFiles || {}).forEach(([k, b]) => { const bu = URL.createObjectURL(new Blob([b])); activeBlobUrls.push(bu); texMap[k.replace(/\\/g, "/").toLowerCase().trim()] = bu; });
+  const hasEx = Object.keys(texMap).length > 0, fbBase = rec.baseUrl || (rec.fileName.includes("Voicepeak") ? "./TetoVoicePeak/" : "");
+  const fbTex = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+  const mgr = new THREE.LoadingManager(); if (TGALoader) mgr.addHandler(/\.tga$/i, new TGALoader(mgr));
+  mgr.setURLModifier((u) => {
+    if (u.startsWith("data:") || u.startsWith("blob:") || u === mainUrl) return u;
+    const dec = decodeURIComponent(u).replace(/\\/g, "/").trim(), baseHref = new URL(".", window.location.href).href;
+    let cl = decodeURIComponent(u.startsWith(baseHref) ? u.slice(baseHref.length) : u.replace(/^https?:\/\/tetos-local\//i, "")).replace(/\\/g, "/").trim();
+    const pts = cl.toLowerCase().split("/").map((s) => s.trim()).filter(Boolean);
+    if (hasEx) return texMap[pts.join("/")] || texMap[pts.at(-1) || ""] || (u.includes("tetos-local") ? fbTex : u);
+    if (fbBase === "./TetoVoicePeak/" || dec.includes("TetoVoicePeak/")) { let fn = dec.split("/").pop(); if (/^\d/.test(fn)) fn = "_" + fn; return new URL("TetoVoicePeak/tex/" + encodeURIComponent(fn.replace(/_toon\.bmp$/i, "_Toon.bmp")), window.location.href).href; }
+    return fbBase ? fbBase + cl.split("/").map(encodeURIComponent).join("/") : (u.includes("tetos-local") ? fbTex : u.replace(/\\/g, "/"));
+  });
+
+  const ml = new MMDLoader(mgr); ml.setResourcePath(hasEx ? "https://tetos-local/" : (fbBase || "./TetoVoicePeak/"));
+  ml.load(mainUrl, (m) => {
+    m.traverse((c) => { if (c.isMesh && c.material) (Array.isArray(c.material) ? c.material : [c.material]).forEach((x) => { x.side = THREE.DoubleSide; if (x.transparent) x.alphaTest = 0.05; }); });
+    scene.add(m);
+    const box = new THREE.Box3().setFromObject(m), sz = box.getSize(new THREE.Vector3()), ct = box.getCenter(new THREE.Vector3());
+    applyStageSize(getStagePixels()); m.position.set(-ct.x, -box.min.y, -ct.z);
+    const pH = sz.y * 1.12, fov = camera.fov * (Math.PI / 180);
+    camera.position.set(0, pH / 2, Math.max(1.2, Math.max(((sz.x * 1.15) / 2) / (Math.tan(fov / 2) * camera.aspect), (pH / 2) / Math.tan(fov / 2)) + sz.z * 0.5)); camera.lookAt(0, pH / 2, 0);
+    if (prefs.posY == null) stageEl.style.top = getMaxStageTop() + "px"; else clampStagePosition();
+    mmdBaseY = m.position.y; activeMMD = m;
+    if (m.geometry?.userData?.MMD) m.geometry.userData.MMD.iks = [];
+    const bones = m.skeleton?.bones || [];
+    Object.entries(MMD_BONE_ALIASES).forEach(([k, ns]) => { const f = ns.map((n) => bones.find((b) => b.name === n)).find(Boolean); if (f) { mmdBoneMap[k] = f; mmdBaseRot[k] = { x: f.rotation.x, y: f.rotation.y, z: f.rotation.z }; } });
+    bones.forEach((b) => { const n = b.name, nl = n.toLowerCase(), sk = /スカート|skirt|フリル|裾|前垂れ/.test(nl), hr = /髪|ツイン|ドリル|もみあげ|前髪/.test(n), ac = /ネクタイ|リボン|袖|ベルト/.test(n); if (sk || hr || ac) { b.userData.baseRot = [b.rotation.x, b.rotation.y, b.rotation.z]; springBones.push({ bone: b, kind: sk ? "skirt" : (hr ? "hair" : "acc"), isBack: /後|B/.test(n), isFront: /前|F/.test(n), isLeft: /左|L/.test(n), isRight: /右|R/.test(n), angX: 0, velX: 0, angZ: 0, velZ: 0, phase: Math.random() * 6.28 }); } });
+    const ks = Object.keys(m.morphTargetDictionary || {}); blinkMorphName = ks.find((k) => k === "まばたき") || null; yawnMorphName = ks.find((k) => k === "あ" || k === "お") || null;
+    availableExpressions = ks; triggerExpression(prefs.triggers.login, 3); activePoseMode = "idle";
+  }, undefined, (e) => alert("MMD Error: " + (e?.message || e)));
+}
+// === PLUGIN 2: MODEL LOADER (PART 3: RENDER LOOP) ===
+let lastModelFrame = 0, blinkClock = 0;
+function renderModelLoop(now) {
+  requestAnimationFrame(renderModelLoop);
+  if (!renderer || !scene || !camera || isLocked || !currentUser || document.hidden || !activeMMD) return;
+  const p = getModelPrefs();
+  if (now - lastModelFrame < 1000 / (p.fps || 30)) return;
+  const dt = Math.min(0.05, (now - lastModelFrame) / 1000); lastModelFrame = now; const t = now * 0.001;
+
+  if (activeExpr.timer > 0) { activeExpr.timer -= dt; if (activeExpr.timer <= 0) activeExpr.name = "none"; }
+  if (activePoseMode === "idle" && p.randomYawn) {
+    if (yawnTimer > 0) yawnTimer -= dt;
+    else if ((nextYawnIn -= dt) <= 0) { yawnTimer = 2.6; nextYawnIn = 14 + Math.random() * 10; }
+  } else yawnTimer = 0;
+
+  blinkClock += dt;
+  const cy = blinkClock % 4.6, bVal = (cy < 0.13 || (cy > 0.24 && cy < 0.36) || (yawnTimer > 0.4 && yawnTimer < 2.2)) ? 1 : 0;
+
+  let pk = p.poses[activePoseMode] || "relaxed";
+  let bb = POSE_PRESETS[pk] || POSE_PRESETS.relaxed;
+  if (pk === "custom") bb = p.customBones;
+  if (pk === "imported" && p.importedPoseData?.bones) bb = p.importedPoseData.bones;
+  const yawnOk = activePoseMode === "idle" && p.randomYawn && (pk === "relaxed" || pk === "sit" || ((pk === "custom" || pk === "imported") && (p.customPoseType === "yawn" || p.customPoseType === "sit")));
+  if (yawnOk && yawnTimer > 0) {
+    pk = "yawn";
+    bb = isSittingPoseActive() ? { ...bb, head: POSE_PRESETS.yawn.head, spine: POSE_PRESETS.yawn.spine, leftUpperArm: POSE_PRESETS.yawn.leftUpperArm, rightUpperArm: POSE_PRESETS.yawn.rightUpperArm, leftLowerArm: POSE_PRESETS.yawn.leftLowerArm, rightLowerArm: POSE_PRESETS.yawn.rightLowerArm } : POSE_PRESETS.yawn;
+  }
+
+  const a = Math.min(1, dt * 9);
+  Object.entries(mmdBoneMap).forEach(([b, bone]) => {
+    const base = mmdBaseRot[b] || Z0;
+    let [ax, ay, az] = bb[b] || Z0;
+    if (b === "leftUpperArm") { ax = -ax; az = pk === "yawn" ? 1.88 : (az + 0.62); }
+    else if (b === "rightUpperArm") { ax = -ax; az = pk === "yawn" ? -1.88 : (az - 0.62); }
+    else if (b === "leftLowerArm" || b === "rightLowerArm") { ax = -ax; az = pk === "yawn" ? (az * 0.4) : az; }
+    else if (b.includes("Leg")) ax = -ax;
+    if (b === "spine") ax += Math.sin(t * 2) * 0.025;
+    if (pk === "relaxed" && b.includes("UpperArm")) az += (b === "leftUpperArm" ? 1 : -1) * Math.sin(t * 2) * 0.035;
+    if (isSittingPoseActive() && b.includes("LowerLeg")) ax -= Math.sin(t * 3.0 + (b === "leftLowerLeg" ? 0 : Math.PI)) * 0.18;
+    if (p.lookAtCursor && b === "head" && !isDraggingModel && pk !== "yawn") { ay += mouseNorm.x * 0.35; ax -= mouseNorm.y * 0.22; }
+    bone.rotation.x = THREE.MathUtils.lerp(bone.rotation.x, base.x + THREE.MathUtils.clamp(ax, -2.4, 2.4), a);
+    bone.rotation.y = THREE.MathUtils.lerp(bone.rotation.y, base.y + THREE.MathUtils.clamp(ay, -2.2, 2.2), a);
+    bone.rotation.z = THREE.MathUtils.lerp(bone.rotation.z, base.z + THREE.MathUtils.clamp(az, -2.4, 2.4), a);
+  });
+
+  const [sx, sy, sz] = p.skirtOffset, sp = p.springPhysics !== false, sit = isSittingPoseActive();
+  dragVelX = THREE.MathUtils.clamp(dragVelX * Math.pow(0.04, dt), -2.5, 2.5);
+  dragVelY = THREE.MathUtils.clamp(dragVelY * Math.pow(0.04, dt), -2.5, 2.5);
+  springBones.forEach((sb) => {
+    const base = sb.bone.userData.baseRot || Z0; let ry = 0;
+    if (sb.kind === "skirt") {
+      const sSign = sb.isLeft ? 1 : (sb.isRight ? -1 : 0);
+      sb.angX = sit ? (sb.isFront ? 0.98 : -0.42) : sx * (sb.isBack ? -1 : 1);
+      ry = sy; sb.angZ = sit ? (sb.isFront ? 0.02 * sSign : -0.14 * sSign) : sz * sSign;
+    } else if (sp) {
+      const w = sb.kind === "hair" ? 0.55 : 0.45;
+      const tz = Math.sin(t * 2.6 + sb.phase) * (sb.kind === "hair" ? 0.075 : 0.03) - dragVelX * w;
+      const tx = Math.cos(t * 2.1 + sb.phase) * (sb.kind === "hair" ? 0.035 : 0.015) + dragVelY * w * (sb.isBack ? -1 : 1);
+      sb.velX = (sb.velX + (tx - sb.angX) * 75 * dt) * Math.exp(-6.5 * dt);
+      sb.velZ = (sb.velZ + (tz - sb.angZ) * 75 * dt) * Math.exp(-6.5 * dt);
+      sb.angX += sb.velX * dt; sb.angZ += sb.velZ * dt;
+    } else { sb.angX = 0; sb.angZ = 0; }
+    sb.bone.rotation.set(base.at(0) + sb.angX, base.at(1) + ry, base.at(2) + sb.angZ);
+  });
+  activeMMD.rotation.z = sp ? THREE.MathUtils.lerp(activeMMD.rotation.z, -dragVelX * 0.06, dt * 10) : 0;
+  activeMMD.rotation.x = sp ? THREE.MathUtils.lerp(activeMMD.rotation.x, dragVelY * 0.05, dt * 10) : 0;
+  activeMMD.position.y = mmdBaseY + Math.max(0, Math.sin(t * 2) * 0.01);
+
+  const d = activeMMD.morphTargetDictionary, inf = activeMMD.morphTargetInfluences;
+  if (d && inf) {
+    if (blinkMorphName && d[blinkMorphName] !== undefined) inf[d[blinkMorphName]] = THREE.MathUtils.lerp(inf[d[blinkMorphName]], bVal, dt * 22);
+    if (yawnMorphName && d[yawnMorphName] !== undefined) inf[d[yawnMorphName]] = THREE.MathUtils.lerp(inf[d[yawnMorphName]], (yawnTimer > 0.3 && yawnTimer < 2.3) ? 0.85 : 0, dt * 8);
+    availableExpressions.forEach((e) => {
+      if (e !== blinkMorphName && e !== yawnMorphName) inf[d[e]] = THREE.MathUtils.lerp(inf[d[e]], e === activeExpr.name ? 1 : (e === p.triggers.idle ? 0.5 : 0), dt * 10);
+    });
+    if (window.tetosLipSyncMorphs) Object.entries(window.tetosLipSyncMorphs).forEach(([k, v]) => { if (d[k] !== undefined) inf[d[k]] = v; });
+  }
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(renderModelLoop);
+// === PLUGIN 2: MODEL LOADER (PART 4: UI & HOOKS) ===
+const MORPH_EN = { "まばたき": "Blink", "笑い": "Smile Eyes", "ウィンク": "Wink L", "ウィンク右": "Wink R", "なごみ": "Calm Eyes", "はぅ": "Flustered", "びっくり": "Surprised", "じと目": "Stare", "怒り": "Angry", "困る": "Worried", "真面目": "Serious", "にこり": "Gentle", "あ": "Mouth: A", "い": "Mouth: I", "う": "Mouth: U", "え": "Mouth: E", "お": "Mouth: O", "ワ": "Mouth: Wa", "ω": "Cat Mouth", "にやり": "Smug", "へ": "Frown", "照れ": "Blush", "涙": "Tears" };
+const trMorph = (r) => (!r || r === "none") ? "None" : (MORPH_EN[r] ? `${MORPH_EN[r]} (${r})` : r);
+
+function openModelAdvancedWindow() {
+  document.querySelectorAll(".plat-win").forEach((w) => { if (w.querySelector("#mi-scale")) w.remove(); });
+  const p = getModelPrefs(), px = getStagePixels(), [sx, sy, sz] = p.skirtOffset;
+  const eOpts = ["none", ...availableExpressions].map((e) => `<option value="${escapeHtml(e)}">${escapeHtml(trMorph(e))}</option>`).join("");
+  const pOpts = [["relaxed", "Relaxed Idle"], ["sit", "Sit on Edge"], ["yawn", "Yawn / Stretch"], ["handsBack", "Hands Behind Back"], ["thinking", "Thinking"], ["attention", "Attention"], ["wideStance", "Wide Stance"], ["tpose", "T-Pose"], ["custom", "Custom 3-Axis"], ["imported", "Imported JSON"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  const bOpts = [["leftUpperArm", "L Upper Arm"], ["rightUpperArm", "R Upper Arm"], ["leftLowerArm", "L Elbow"], ["rightLowerArm", "R Elbow"], ["leftUpperLeg", "L Thigh"], ["rightUpperLeg", "R Thigh"], ["leftLowerLeg", "L Knee"], ["rightLowerLeg", "R Knee"], ["head", "Head"], ["spine", "Spine"], ["hips", "Hips"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+
+  const w = openWin("Model Loader — Advanced Settings", `<div style="display:flex;flex-direction:column;gap:6px;font-size:11px">
+    <details open style="background:#fff;border:1px solid #777;padding:5px"><summary style="font-weight:bold;cursor:pointer">1. Load MMD (.pmx / .pmd)</summary><div style="margin-top:4px"><input type="file" id="mi-file" accept=".pmx,.pmd" style="width:100%"><div style="margin-top:4px"><b>Or Model Folder (with tex/):</b></div><input type="file" id="mi-dir" webkitdirectory multiple style="width:100%"><button class="plat-btn" id="mi-unload" style="margin-top:5px;width:100%">Unload / Reset Model</button></div></details>
+    <details open style="background:#fff;border:1px solid #777;padding:5px"><summary style="font-weight:bold;cursor:pointer">2. Size & Physics</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:4px"><label>Size: <b id="mi-sc-lbl">${px}px</b><input type="range" id="mi-scale" min="150" max="350" step="10" value="${px}" style="width:100%"></label><div style="display:flex;flex-wrap:wrap;gap:6px"><label><input type="checkbox" id="mi-look" ${p.lookAtCursor ? "checked" : ""}> Look Cursor</label><label><input type="checkbox" id="mi-phys" ${p.springPhysics !== false ? "checked" : ""}> Bounce</label><label><input type="checkbox" id="mi-yawn" ${p.randomYawn !== false ? "checked" : ""}> Yawn</label><label>FPS:<select id="mi-fps"><option value="30">30</option><option value="60">60</option></select></label></div></div></details>
+    <details style="background:#fff;border:1px solid #777;padding:5px"><summary style="font-weight:bold;cursor:pointer">3. Skirt Anti-Clip</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:3px"><label>X: <input type="range" id="mi-skx" min="-0.6" max="0.4" step="0.02" value="${sx}"></label><label>Y: <input type="range" id="mi-sky" min="-0.5" max="0.5" step="0.02" value="${sy}"></label><label>Z: <input type="range" id="mi-skz" min="-0.4" max="0.5" step="0.02" value="${sz}"></label></div></details>
+    <details style="background:#fff;border:1px solid #777;padding:5px"><summary style="font-weight:bold;cursor:pointer">4. Expressions (${availableExpressions.length})</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:4px"><button class="plat-btn" id="mi-test-expr" style="margin:0;padding:1px 6px">Test Face</button><label>Poke: <select id="mi-ex-poke">${eOpts}</select></label><label>Drag: <select id="mi-ex-drag">${eOpts}</select></label><label>Login: <select id="mi-ex-login">${eOpts}</select></label><label>Idle: <select id="mi-ex-idle">${eOpts}</select></label></div></details>
+    <details style="background:#fff;border:1px solid #777;padding:5px"><summary style="font-weight:bold;cursor:pointer">5. Poses & 3-Axis Poser</summary><div style="margin-top:4px;display:flex;flex-direction:column;gap:4px"><label>Idle: <select id="mi-po-idle">${pOpts}</select></label><label>Poke: <select id="mi-po-poke">${pOpts}</select></label><label>Drag: <select id="mi-po-drag">${pOpts}</select></label><hr><label>Bone: <select id="mi-bsel">${bOpts}</select></label><label>X:<input type="range" id="mi-bx" min="-2.8" max="2.8" step="0.05" value="0"></label><label>Y:<input type="range" id="mi-by" min="-2.8" max="2.8" step="0.05" value="0"></label><label>Z:<input type="range" id="mi-bz" min="-2.8" max="2.8" step="0.05" value="0"></label><textarea id="mi-pjson" rows="2" style="width:100%;font-size:10px">${p.importedPoseData ? JSON.stringify(p.importedPoseData) : ""}</textarea><div style="display:flex;gap:4px"><button class="plat-btn" id="mi-ldp" style="flex:1;margin:0">Load JSON</button><button class="plat-btn" id="mi-exp" style="flex:1;margin:0">Export JSON</button></div></div></details>
+  </div>`, 330);
+
+  w.querySelector("#mi-fps").value = String(p.fps || 30);
+  ["skx", "sky", "skz"].forEach((id, i) => w.querySelector("#mi-" + id).oninput = (e) => { p.skirtOffset[i] = Number(e.target.value); saveAccounts(); });
+  ["poke", "drag", "login", "idle"].forEach((k) => { const s = w.querySelector("#mi-ex-" + k); s.value = p.triggers[k] || "none"; s.onchange = () => { p.triggers[k] = s.value; saveAccounts(); triggerExpression(s.value, 1.8); }; });
+  ["idle", "poke", "drag"].forEach((k) => { const s = w.querySelector("#mi-po-" + k); s.value = p.poses[k] || "relaxed"; s.onchange = () => { p.poses[k] = s.value; activePoseMode = k; clampStagePosition(); saveAccounts(); }; });
+
+  const bs = w.querySelector("#mi-bsel"), bx = w.querySelector("#mi-bx"), by = w.querySelector("#mi-by"), bz = w.querySelector("#mi-bz");
+  const syncB = () => { const a = p.customBones[bs.value] || Z0; bx.value = a.at(0); by.value = a.at(1); bz.value = a.at(2); };
+  syncB(); bs.onchange = syncB;
+  [bx, by, bz].forEach((sl, i) => sl.oninput = () => { if (!p.customBones[bs.value]) p.customBones[bs.value] = Array(3).fill(0); p.customBones[bs.value][i] = Number(sl.value); p.poses.idle = "custom"; w.querySelector("#mi-po-idle").value = "custom"; activePoseMode = "idle"; clampStagePosition(); saveAccounts(); });
+
+  w.querySelector("#mi-test-expr").onclick = () => availableExpressions.length && triggerExpression(p.triggers.poke !== "none" ? p.triggers.poke : availableExpressions.at(0), 2);
+  w.querySelector("#mi-scale").oninput = (e) => { p.stagePx = Number(e.target.value); w.querySelector("#mi-sc-lbl").textContent = getStagePixels() + "px"; applyStageSize(getStagePixels()); saveAccounts(); };
+  w.querySelector("#mi-look").onchange = (e) => { p.lookAtCursor = e.target.checked; saveAccounts(); };
+  w.querySelector("#mi-phys").onchange = (e) => { p.springPhysics = e.target.checked; saveAccounts(); };
+  w.querySelector("#mi-yawn").onchange = (e) => { p.randomYawn = e.target.checked; saveAccounts(); };
+  w.querySelector("#mi-fps").onchange = (e) => { p.fps = Number(e.target.value); saveAccounts(); };
+
+  const hFiles = async (fl) => {
+    const fs = Array.from(fl), m = fs.find((f) => /\.(pmx|pmd)$/i.test(f.name));
+    if (!m) return alert("No .pmx or .pmd file found.");
+    const mb = await m.arrayBuffer(), ex = {};
+    for (const f of fs) if (f !== m) { const b = await f.arrayBuffer(); ex[(f.webkitRelativePath || f.name).replace(/^[^/]+\//, "").replace(/\\/g, "/").toLowerCase().trim()] = b; ex[f.name.toLowerCase().trim()] = b; }
+    await saveUserModel(currentUser.name, { fileName: m.name, mainBuffer: mb, extraFiles: ex });
+    p.enabled = true; p.posY = null; saveAccounts(); await mountModelFromDB(); w.remove(); openModelAdvancedWindow();
+  };
+  w.querySelector("#mi-file").onchange = (e) => hFiles(e.target.files);
+  w.querySelector("#mi-dir").onchange = (e) => hFiles(e.target.files);
+  w.querySelector("#mi-unload").onclick = async () => { await saveUserModel(currentUser.name, null); p.enabled = false; saveAccounts(); destroyModelStage(); w.remove(); openModelAdvancedWindow(); };
+  w.querySelector("#mi-ldp").onclick = () => { try { const pr = JSON.parse(w.querySelector("#mi-pjson").value); if (!pr.bones) throw 0; p.importedPoseData = pr; p.poses.idle = "imported"; activePoseMode = "idle"; clampStagePosition(); saveAccounts(); } catch { alert("Invalid JSON"); } };
+  w.querySelector("#mi-exp").onclick = () => { const pr = p.poses.idle === "custom" ? p.customBones : (POSE_PRESETS[p.poses.idle] || p.customBones); w.querySelector("#mi-pjson").value = JSON.stringify({ name: "Pose", bones: pr }); };
+}
+
+async function ensureDefaultTetoLoaded() {
+  if (activeMMD || !currentUser) return;
+  try {
+    const saved = await loadUserModel(currentUser.name);
+    if (saved) return mountModelFromDB();
+    const res = await fetch(DEFAULT_TETO_URL);
+    if (!res.ok) return;
+    await saveUserModel(currentUser.name, { fileName: "Kasane Teto Voicepeak v1.0 (Default) PMX v1.0 (No SPH).pmx", baseUrl: "./TetoVoicePeak/", mainBuffer: await res.arrayBuffer(), extraFiles: {} });
+    await mountModelFromDB();
+  } catch {}
+}
+
+const prevOpenPlugins = openPluginsWindow;
+openPluginsWindow = function() {
+  prevOpenPlugins();
+  const wins = desktop.querySelectorAll(".plat-win"), body = wins.item(wins.length - 1)?.querySelector(".plat-body");
+  if (!body) return;
+  const p = getModelPrefs(), card = document.createElement("div");
+  card.style.marginTop = "8px";
+  card.innerHTML = `<div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #777;padding:8px"><div style="flex:1"><div style="font-weight:bold">Model Loader</div><div style="font-size:11px;color:#444">3D MMD Mascot (.pmx / .pmd)</div></div><label style="font-weight:bold;display:flex;align-items:center;gap:4px"><input type="checkbox" id="mi-on" ${p.enabled ? "checked" : ""}> On</label></div><div style="background:#fff;border:1px solid #777;border-top:none;padding:6px 8px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:11px;color:#555">MMD-only engine</span><button class="plat-btn" id="mi-adv-btn" style="margin:0">Advanced...</button></div>`;
+  body.appendChild(card);
+  card.querySelector("#mi-on").onchange = async (e) => { p.enabled = e.target.checked; saveAccounts(); if (p.enabled) await ensureDefaultTetoLoaded(); else destroyModelStage(); };
+  card.querySelector("#mi-adv-btn").onclick = openModelAdvancedWindow;
+};
+
+const miPrevLoad = loadUserSession;
+loadUserSession = function(a) { miPrevLoad(a); mountModelFromDB(); };
+const miPrevAuth = showAuthScreen;
+showAuthScreen = function(l = false) { miPrevAuth(l); if (!l) destroyModelStage(); };
+
+document.head.appendChild(fav);
+
+  // === ENABLE HELP BALLOON TOOLTIPS ===
+(() => {
+  const getBalloonTip = (el) => {
+    if (!el) return "";
+    if (el.id === "trash-icon" || el.closest("#trash-icon")) return "Trash: Drag files or folders here to throw them away. Double-click to open or empty.";
+    if (el.closest(".desk-item")) return "Desktop Item: Double-click to open, drag to move, or right-click for Info & Labels.";
+    if (el.classList.contains("plat-close")) return "Close Box: Click here to close this window.";
+    if (el.classList.contains("plat-zoom")) return "Zoom Box: Click to expand or restore this window.";
+    if (el.closest(".plat-title")) return "Title Bar: Drag to move this window, or double-click to zoom.";
+    if (el.closest("#menubar")) return "Menu Bar: Click a menu title to open commands for TetOS.";
+    if (el.id === "desktop") return "Desktop: Drag to select icons, or right-click to create folders and shortcuts.";
+    return "";
+  };
+
+  document.addEventListener("mousemove", (e) => {
+    if (!balloonsOn) { balloon.style.display = "none"; return; }
+    const tip = getBalloonTip(e.target);
+    if (!tip) { balloon.style.display = "none"; return; }
+    balloon.textContent = tip;
+    balloon.style.display = "block";
+    balloon.style.left = Math.min(window.innerWidth - 215, e.clientX + 14) + "px";
+    balloon.style.top = Math.min(window.innerHeight - 60, e.clientY + 14) + "px";
+  });
+
+  document.addEventListener("mouseleave", () => { balloon.style.display = "none"; });
+})();
+// === 3. LOCALSTORAGE QUOTA PROTECTION ===
+(() => {
+  let quotaWarned = false;
+  saveAccounts = function() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(accounts));
+      quotaWarned = false;
+    } catch (err) {
+      if (!quotaWarned) {
+        quotaWarned = true;
+        openWin("Storage Full", "Browser storage (~5 MB) is full! Use smaller images for profile pictures/custom icons, or delete unused files so changes can save.", 310);
+      }
+    }
+  };
+
+  // Auto-trim old images in local TetoChan if storage fills up
+  const origSetItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(k, v) {
+    try {
+      origSetItem.call(this, k, v);
+    } catch (e) {
+      if (k === TC_KEY && Array.isArray(tcPosts)) {
+        tcPosts.forEach((p) => { if (p.img) p.img = ""; });
+        try { origSetItem.call(this, k, JSON.stringify(tcPosts)); } catch {}
+      } else {
+        throw e;
+      }
+    }
+  };
+})();
+})();
+</script>
+</body>
+</html>
