@@ -1000,11 +1000,21 @@
       if (c === "open-tc") { openTetoChan(); return; }
       tcPrevRun(c, el);
     };   /* PART 11: CUSTOM BROWSER TAB FAVICON (TitleIcon.png) */
-const fav = document.createElement("link");
-fav.rel = "icon";
-fav.type = "image/png";
-fav.href = "TitleIcon.png";
-document.head.appendChild(fav);
+};
+
+/* PART 11: CUSTOM BROWSER TAB FAVICON (TitleIcon.png) */
+(function setFavicon() {
+  let fav = document.querySelector("link[rel*='icon']");
+  if (!fav) {
+    fav = document.createElement("link");
+    fav.rel = "icon";
+    document.head.appendChild(fav);
+  }
+  fav.type = "image/png";
+  fav.href = "./TitleIcon.png";
+})();
+
+function fixYtInput(input) {
   try {
     const val = input.value.trim();
     const url = new URL(val.startsWith('http') ? val : 'https://' + val);
@@ -1021,7 +1031,7 @@ document.head.appendChild(fav);
     }
 
     if (id) {
-      input.value = atob('aHR0cHM6Ly93d3cueW91dHViZS1ub2Nvb2tpZS5jb20vZW1iZWQv') + id;
+      input.value = atob('aHR0cHM6Ly93d3cueW91dHViZS5jb20vZW1iZWQv') + id;
     }
   } catch (err) {}
 }
